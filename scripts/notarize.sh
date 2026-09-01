@@ -1,19 +1,19 @@
 #!/bin/bash
-# Builds, Developer ID-signs, notarizes, and staples Atoll for distribution.
+# Builds, Developer ID-signs, notarizes, and staples Lunette for distribution.
 #
 # One-time setup (see README "Notarized builds"):
 #   1. A "Developer ID Application" certificate in your keychain.
-#   2. xcrun notarytool store-credentials atoll-notary \
+#   2. xcrun notarytool store-credentials lunette-notary \
 #        --apple-id <apple-id> --team-id <TEAMID> --password <app-specific-pw>
 #
 # Then: ./scripts/notarize.sh
 # Env overrides: SIGN_IDENTITY (default: first "Developer ID Application" match),
-#                NOTARY_PROFILE (default: atoll-notary)
+#                NOTARY_PROFILE (default: lunette-notary)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 IDENTITY="${SIGN_IDENTITY:-Developer ID Application}"
-PROFILE="${NOTARY_PROFILE:-atoll-notary}"
+PROFILE="${NOTARY_PROFILE:-lunette-notary}"
 VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Resources/Info.plist)
 
 if ! security find-identity -v -p codesigning | grep -q "Developer ID Application"; then
@@ -27,11 +27,11 @@ echo "Building universal binary…"
 swift build -c release --arch arm64 --arch x86_64
 
 BUILD=".build/apple/Products/Release"
-APP="dist/Atoll.app"
+APP="dist/Lunette.app"
 
 rm -rf dist
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
-cp "$BUILD/Atoll" "$APP/Contents/MacOS/Atoll"
+cp "$BUILD/Lunette" "$APP/Contents/MacOS/Lunette"
 cp Resources/Info.plist "$APP/Contents/"
 for bundle in "$BUILD"/*.bundle; do
   [ -e "$bundle" ] && cp -R "$bundle" "$APP/Contents/Resources/"
@@ -47,7 +47,7 @@ for fw in "$BUILD"/*.framework; do
 done
 shopt -u nullglob
 /usr/bin/install_name_tool -add_rpath "@executable_path/../Frameworks" \
-  "$APP/Contents/MacOS/Atoll" 2>/dev/null || true
+  "$APP/Contents/MacOS/Lunette" 2>/dev/null || true
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string AppIcon" "$APP/Contents/Info.plist" 2>/dev/null || true
 
@@ -56,33 +56,23 @@ echo "Signing (hardened runtime)…"
 for dylib in "$APP/Contents/Frameworks/"*.dylib; do
   codesign --force --options runtime --timestamp --sign "$IDENTITY" "$dylib"
 done
-# Sparkle's nested executables, inside-out (per Sparkle's distribution docs).
-SPARKLE_FW="$APP/Contents/Frameworks/Sparkle.framework"
-if [ -d "$SPARKLE_FW" ]; then
-  for nested in "$SPARKLE_FW"/Versions/B/XPCServices/*.xpc \
-                "$SPARKLE_FW"/Versions/B/Autoupdate \
-                "$SPARKLE_FW"/Versions/B/Updater.app; do
-    [ -e "$nested" ] && codesign --force --options runtime --timestamp --sign "$IDENTITY" "$nested"
-  done
-  codesign --force --options runtime --timestamp --sign "$IDENTITY" "$SPARKLE_FW"
-fi
 codesign --force --options runtime --timestamp \
-  --entitlements Resources/Atoll.entitlements \
+  --entitlements Resources/Lunette.entitlements \
   --sign "$IDENTITY" "$APP"
 codesign --verify --strict --deep "$APP"
 
 echo "Notarizing the app…"
-ditto -c -k --keepParent "$APP" "dist/Atoll-notarize.zip"
-xcrun notarytool submit "dist/Atoll-notarize.zip" --keychain-profile "$PROFILE" --wait
+ditto -c -k --keepParent "$APP" "dist/Lunette-notarize.zip"
+xcrun notarytool submit "dist/Lunette-notarize.zip" --keychain-profile "$PROFILE" --wait
 xcrun stapler staple "$APP"
-rm "dist/Atoll-notarize.zip"
+rm "dist/Lunette-notarize.zip"
 
 echo "Building DMG from the stapled app…"
 STAGE=$(mktemp -d)
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
-DMG="dist/Atoll-$VERSION.dmg"
-hdiutil create -volname "Atoll" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+DMG="dist/Lunette-$VERSION.dmg"
+hdiutil create -volname "Lunette" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
 rm -rf "$STAGE"
 
 echo "Notarizing the DMG…"

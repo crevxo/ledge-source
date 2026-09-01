@@ -1,0 +1,225 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Root SwiftUI view hosted in the notch panel. Draws the morphing notch shape
+/// and switches between the closed sliver and the open hub.
+struct NotchRootView: View {
+    @EnvironmentObject var vm: NotchViewModel
+    @EnvironmentObject var settings: SettingsStore
+    @ObservedObject private var music = MusicManager.shared
+    @State private var isHoveringGrip = false
+    @State private var dragStartSize: CGSize?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            notch
+                // Above the activity strip so a bubble sliding upward passes
+                // behind the cutout instead of over it.
+                .zIndex(1)
+            if vm.state == .closed {
+                ClosedNotchActivityView()
+                    .padding(.top, 6)
+                    .transition(.opacity)
+                    .zIndex(0)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .ignoresSafeArea()
+    }
+
+    private var notchShape: NotchShape {
+        NotchShape(
+            topCornerRadius: vm.state == .open ? 12 : 0,
+            bottomCornerRadius: vm.state == .open ? settings.openCornerRadius : 13
+        )
+    }
+
+    private var backgroundFill: AnyShapeStyle {
+        // Closed = always pure black: the shape merges with the hardware notch,
+        // and any gradient visibly "breaks" across the cutout.
+        guard vm.state == .open else { return AnyShapeStyle(Color.black) }
+        switch settings.backgroundStyle {
+        case "gradient":
+            return AnyShapeStyle(LinearGradient(
+                colors: [Color(hex: settings.gradientStartHex), Color(hex: settings.gradientEndHex)],
+                startPoint: .top, endPoint: .bottom))
+        case "artwork":
+            return AnyShapeStyle(LinearGradient(
+                colors: [music.artworkTint.opacity(0.45), .black],
+                startPoint: .top, endPoint: .bottom))
+        default:
+            return AnyShapeStyle(Color.black)
+        }
+    }
+
+    private var notch: some View {
+        ZStack(alignment: .top) {
+            if vm.state == .open {
+                OpenNotchView()
+                    .frame(width: vm.openSize.width, height: vm.openSize.height)
+                    .overlay(alignment: .bottom) { resizeGrips }
+                    .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .top)))
+            } else {
+                ClosedNotchView()
+                    .frame(width: vm.closedSize.width, height: vm.closedSize.height)
+                    .transition(.opacity)
+            }
+        }
+        // Do not accept the panel's always-large proposal while closed. This is
+        // what keeps the black surface exactly on the hardware cutout instead
+        // of stretching across the menu bar.
+        .frame(
+            width: vm.state == .open ? vm.openSize.width : vm.closedSize.width,
+            height: vm.state == .open ? vm.openSize.height : vm.closedSize.height,
+            alignment: .top
+        )
+        .background(
+            notchShape
+                .fill(backgroundFill)
+                .shadow(color: .black.opacity(vm.state == .open ? 0.6 : 0), radius: 14, y: 6)
+        )
+        .clipShape(notchShape)
+        .overlay {
+            // Glow only when open — and always present in the hierarchy with
+            // stable identity, faded via opacity. Conditionally INSERTING the
+            // stroke would lay it out at the final open bounds instantly while
+            // the shape is still morphing (it would have no prior geometry to
+            // interpolate from).
+            notchShape
+                .stroke(settings.accentColor.opacity(0.38), lineWidth: 0.75)
+                .shadow(color: settings.accentColor.opacity(0.3), radius: 3)
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0),
+                            .init(color: .white, location: 0.045),
+                            .init(color: .white, location: 1),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .opacity(settings.showBorderGlow && vm.state == .open ? 1 : 0)
+                .allowsHitTesting(false)
+        }
+        .overlay(
+            // Seal the seam against the physical notch.
+            Rectangle().fill(.black).frame(height: 1),
+            alignment: .top
+        )
+        .contentShape(notchShape)
+        .onHover { hovering in
+            switch vm.state {
+            case .closed:
+                vm.hoverChanged(hovering)
+            case .open:
+                if hovering {
+                    vm.cancelPendingClose()
+                } else {
+                    vm.mouseExitedOpenNotch()
+                }
+            }
+        }
+        .onTapGesture {
+            if vm.state == .closed { vm.open() }
+        }
+        .contextMenu {
+            Button(vm.state == .open ? "Close Lunette" : "Open Lunette") { vm.toggle() }
+            Button("Settings…") {
+                NotificationCenter.default.post(name: .lunetteOpenSettings, object: nil)
+            }
+            Divider()
+            Button("Quit Lunette") { NSApp.terminate(nil) }
+        }
+        .onDrop(
+            of: [.fileURL, .url, .utf8PlainText, .plainText, .data],
+            isTargeted: Binding(
+                get: { vm.isDropTargeted },
+                set: { targeted in
+                    vm.isDropTargeted = targeted
+                    if targeted, vm.state == .closed {
+                        vm.open(tab: .shelf)
+                    } else if !targeted, vm.state == .open {
+                        // Aborted drag: hover events don't fire during drags, so
+                        // schedule a close; an actual drop re-opens and cancels it.
+                        vm.close(after: 1.2)
+                    }
+                }
+            )
+        ) { providers in
+            ShelfStore.shared.ingest(providers)
+            vm.open(tab: .shelf)
+            return true
+        }
+        .animation(vm.state == .open ? NotchViewModel.openAnimation : NotchViewModel.closeAnimation, value: vm.state)
+    }
+
+
+    // MARK: - Drag to resize
+
+    /// Grips along the bottom of the open notch. Horizontal travel maps 1:1 to
+    /// the width. The panel is centred, so the edge moves at half the pointer's
+    /// speed; matching the pointer instead means doubling the width per pixel,
+    /// which is far too twitchy to land on a size.
+    private var resizeGrips: some View {
+        HStack(spacing: 0) {
+            grip(width: 22, height: 22, cursor: .resizeUpDown, axis: [.horizontal, .vertical], mirrored: true)
+            grip(width: nil, height: 9, cursor: .resizeUpDown, axis: [.vertical], mirrored: false)
+            grip(width: 22, height: 22, cursor: .resizeUpDown, axis: [.horizontal, .vertical], mirrored: false)
+        }
+        .overlay(alignment: .bottom) {
+            // Small visual affordance so the grip is discoverable at all.
+            Capsule()
+                .fill(Color.white.opacity(isHoveringGrip || vm.isResizing ? 0.35 : 0.12))
+                .frame(width: 34, height: 3)
+                .padding(.bottom, 3)
+                .allowsHitTesting(false)
+                .animation(.easeOut(duration: 0.15), value: isHoveringGrip)
+        }
+    }
+
+    private struct ResizeAxis: OptionSet {
+        let rawValue: Int
+        static let horizontal = ResizeAxis(rawValue: 1)
+        static let vertical = ResizeAxis(rawValue: 2)
+    }
+
+    @ViewBuilder
+    private func grip(width: CGFloat?, height: CGFloat, cursor: NSCursor,
+                      axis: ResizeAxis, mirrored: Bool) -> some View {
+        Color.clear
+            .frame(width: width, height: height)
+            .frame(maxWidth: width == nil ? .infinity : nil)
+            .contentShape(Rectangle())
+            .onHover { hovering in
+                isHoveringGrip = hovering
+                // set/arrow rather than push/pop: a missed exit event would
+                // otherwise leave the cursor stack unbalanced and stuck.
+                (hovering ? cursor : NSCursor.arrow).set()
+            }
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .onChanged { value in
+                        let limits = vm.resizeLimits()
+                        let base = dragStartSize ?? vm.openSize
+                        if dragStartSize == nil { dragStartSize = base }
+                        var size = base
+                        if axis.contains(.horizontal) {
+                            let travel = mirrored ? -value.translation.width : value.translation.width
+                            size.width = (base.width + travel)
+                                .clamped(to: limits.width)
+                        }
+                        if axis.contains(.vertical) {
+                            size.height = (base.height + value.translation.height)
+                                .clamped(to: limits.height)
+                        }
+                        vm.liveOpenSize = size
+                    }
+                    .onEnded { _ in
+                        dragStartSize = nil
+                        vm.commitOpenSize()
+                    }
+            )
+    }
+}

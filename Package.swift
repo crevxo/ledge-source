@@ -2,23 +2,19 @@
 import PackageDescription
 
 let package = Package(
-    name: "Atoll",
+    name: "Lunette",
     platforms: [.macOS(.v14)],
     dependencies: [
-        .package(url: "https://github.com/ejbills/mediaremote-adapter.git", branch: "master"),
-        .package(url: "https://github.com/sparkle-project/Sparkle.git", from: "2.6.0")
+        .package(url: "https://github.com/ejbills/mediaremote-adapter.git", branch: "master")
     ],
     targets: [
         .executableTarget(
-            name: "Atoll",
+            name: "Lunette",
             dependencies: [
-                .product(name: "MediaRemoteAdapter", package: "mediaremote-adapter"),
-                .product(name: "Sparkle", package: "Sparkle")
+                .product(name: "MediaRemoteAdapter", package: "mediaremote-adapter")
             ],
-            path: "Sources/Atoll",
+            path: "Sources/Oriel",
             exclude: [
-                "Features/Agents/INTEGRATION.md",
-                "Features/AgentsUI/INTEGRATION.md",
                 "Features/CalendarWidget/INTEGRATION.md",
                 "Features/HUD/INTEGRATION.md",
                 "Features/Media/INTEGRATION.md",
@@ -36,6 +32,7 @@ let package = Package(
             swiftSettings: [
                 .swiftLanguageMode(.v5)
             ]
-        )
+        ),
+        .testTarget(name: "LunetteTests", dependencies: ["Lunette"])
     ]
 )

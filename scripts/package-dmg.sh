@@ -1,6 +1,6 @@
 #!/bin/bash
-# Builds a universal (arm64 + x86_64) Atoll.app and packages it into a
-# drag-to-Applications DMG at dist/Atoll-<version>.dmg for installing on
+# Builds a universal (arm64 + x86_64) Lunette.app and packages it into a
+# drag-to-Applications DMG at dist/Lunette-<version>.dmg for installing on
 # other Macs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -11,11 +11,11 @@ echo "Building universal binary…"
 swift build -c release --arch arm64 --arch x86_64
 
 BUILD=".build/apple/Products/Release"
-APP="dist/Atoll.app"
+APP="dist/Lunette.app"
 
 rm -rf dist
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
-cp "$BUILD/Atoll" "$APP/Contents/MacOS/Atoll"
+cp "$BUILD/Lunette" "$APP/Contents/MacOS/Lunette"
 cp Resources/Info.plist "$APP/Contents/"
 
 for bundle in "$BUILD"/*.bundle; do
@@ -33,7 +33,7 @@ for fw in "$BUILD"/*.framework; do
 done
 shopt -u nullglob
 /usr/bin/install_name_tool -add_rpath "@executable_path/../Frameworks" \
-  "$APP/Contents/MacOS/Atoll" 2>/dev/null || true
+  "$APP/Contents/MacOS/Lunette" 2>/dev/null || true
 
 if [ -f Resources/AppIcon.icns ]; then
   cp Resources/AppIcon.icns "$APP/Contents/Resources/"
@@ -47,21 +47,21 @@ fi
 # every Mach-O with the same team.
 codesign --force --deep --sign - "$APP"
 
-echo "Archs: $(lipo -archs "$APP/Contents/MacOS/Atoll")"
+echo "Archs: $(lipo -archs "$APP/Contents/MacOS/Lunette")"
 
 STAGE=$(mktemp -d)
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
-DMG="dist/Atoll-$VERSION.dmg"
-hdiutil create -volname "Atoll" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+DMG="dist/Lunette-$VERSION.dmg"
+hdiutil create -volname "Lunette" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
 rm -rf "$STAGE"
 
 echo "Built $DMG"
 echo
 echo "Install on another Mac:"
-echo "  1. Copy the DMG over (AirDrop works), open it, drag Atoll to Applications."
+echo "  1. Copy the DMG over (AirDrop works), open it, drag Lunette to Applications."
 echo "  2. First launch will be blocked (app is not notarized). Either:"
-echo "       xattr -dr com.apple.quarantine /Applications/Atoll.app"
+echo "       xattr -dr com.apple.quarantine /Applications/Lunette.app"
 echo "     or open System Settings → Privacy & Security → 'Open Anyway'."
 echo "  3. Re-grant permissions on that Mac (Calendar, Camera, Accessibility,"
-echo "     Notifications) and opt into agent hooks via Settings → Agents."
+echo "     Notifications) only when you enable the related feature."

@@ -1,0 +1,522 @@
+import AppKit
+import Combine
+import SwiftUI
+import MediaRemoteAdapter
+
+/// Which media source the widget is allowed to display/control.
+enum MediaSourceFilter: String, CaseIterable, Identifiable {
+    case any
+    case appleMusic
+    case spotify
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .any: return "Any app"
+        case .appleMusic: return "Apple Music"
+        case .spotify: return "Spotify"
+        }
+    }
+
+    var bundleIdentifier: String? {
+        switch self {
+        case .any: return nil
+        case .appleMusic: return "com.apple.Music"
+        case .spotify: return "com.spotify.client"
+        }
+    }
+
+    var scriptPlayer: MediaScriptPlayerController.PlayerApp? {
+        switch self {
+        case .any: return nil
+        case .appleMusic: return .appleMusic
+        case .spotify: return .spotify
+        }
+    }
+}
+
+/// App-wide now-playing hub. Streams system media state from the MediaRemote
+/// adapter (perl loophole), automatically falls back to AppleScript control of
+/// Spotify / Apple Music when the adapter yields nothing, and exposes controls,
+/// artwork tint, quick-peek triggers, and the system output volume.
+@MainActor
+final class MusicManager: ObservableObject {
+    static let shared = MusicManager()
+
+    // MARK: Published state
+
+    @Published private(set) var playback: MediaPlaybackState?
+    /// Vivid tint derived from the average artwork color (for glows/visualizer).
+    @Published private(set) var artworkTint: Color = .white.opacity(0.85)
+    /// Icon of the app currently providing playback.
+    @Published private(set) var sourceAppIcon: NSImage?
+    /// True while the AppleScript Spotify/Music fallback is driving state.
+    @Published private(set) var usingScriptFallback = false
+    /// True when the user denied Automation consent for the fallback.
+    @Published private(set) var automationPermissionDenied = false
+    /// Set briefly when the song changes — the integrator shows
+    /// `MediaQuickPeekView` next to the closed notch while this is true.
+    @Published var showQuickPeek = false
+    /// Snapshot to render inside the quick peek (kept stable during hide animation).
+    @Published private(set) var quickPeekPlayback: MediaPlaybackState?
+    /// System output volume 0...1 (read lazily; see `refreshSystemVolume`).
+    @Published private(set) var systemVolume: Double = 0.5
+
+    /// Whether the adapter's dylib + perl script could be located at all
+    /// (false when build-app.sh did not bundle them — see INTEGRATION.md).
+    nonisolated var adapterResourcesAvailable: Bool { MediaAdapterTransport.isAvailable }
+
+    // MARK: Settings
+
+    @AppStorage("media.enabled") var mediaEnabled = true {
+        willSet { objectWillChange.send() }
+        didSet { if oldValue != mediaEnabled { enabledDidChange() } }
+    }
+    @AppStorage("media.restrictTo") var restrictToRaw = MediaSourceFilter.any.rawValue {
+        willSet { objectWillChange.send() }
+        didSet { if oldValue != restrictToRaw { restrictionDidChange() } }
+    }
+    @AppStorage("media.showVisualizer") var showVisualizer = true {
+        willSet { objectWillChange.send() }
+    }
+
+    var sourceFilter: MediaSourceFilter {
+        get { MediaSourceFilter(rawValue: restrictToRaw) ?? .any }
+        set { restrictToRaw = newValue.rawValue }
+    }
+
+    // MARK: Internals
+
+    private let transport = MediaAdapterTransport()
+    private let scriptController = MediaScriptPlayerController()
+
+    private var started = false
+    private var startDate = Date.distantPast
+    private var adapterEverDelivered = false
+    private var adapterRestartAttempts = 0
+    private var fallbackProbeTask: Task<Void, Never>?
+    private var quickPeekHideTask: Task<Void, Never>?
+    private var pendingPlaybackClearTask: Task<Void, Never>?
+    private var queuedTrackTask: Task<Void, Never>?
+    /// Player says it is playing, but the position is not advancing.
+    @Published private(set) var isStalled = false
+    private var iconCacheBundleID: String?
+    private var pendingVolumeWrite: DispatchWorkItem?
+
+    private init() {
+        transport.onTrackInfo = { [weak self] info, isDiff in
+            // Transport already hops to the main queue.
+            Task { @MainActor [weak self] in self?.ingestAdapter(info, isDiff: isDiff) }
+        }
+        transport.onTerminated = { [weak self] in
+            Task { @MainActor [weak self] in self?.adapterTerminated() }
+        }
+        scriptController.onStateChanged = { [weak self] state in
+            self?.ingest(state, fromFallback: true)
+        }
+        scriptController.onPermissionDenied = { [weak self] in
+            self?.automationPermissionDenied = true
+        }
+    }
+
+    // MARK: Lifecycle (call `start()` once at app launch)
+
+    func start() {
+        guard !started else { return }
+        started = true
+        startDate = Date()
+        guard mediaEnabled else { return }
+        beginListening()
+    }
+
+    func stop() {
+        fallbackProbeTask?.cancel()
+        pendingPlaybackClearTask?.cancel()
+        queuedTrackTask?.cancel()
+        queuedTrackTask = nil
+        isStalled = false
+        transport.stop()
+        scriptController.stop()
+        usingScriptFallback = false
+        playback = nil
+    }
+
+    private func beginListening() {
+        adapterEverDelivered = false
+        adapterRestartAttempts = 0
+        scriptController.restriction = sourceFilter.scriptPlayer
+        transport.start()
+        scheduleFallbackProbe(after: 5)
+        refreshSystemVolume()
+    }
+
+    private func enabledDidChange() {
+        guard started else { return }
+        if mediaEnabled {
+            beginListening()
+        } else {
+            stop()
+        }
+    }
+
+    private func restrictionDidChange() {
+        scriptController.restriction = sourceFilter.scriptPlayer
+        // Re-evaluate the current track against the new filter.
+        if let current = playback,
+           let required = sourceFilter.bundleIdentifier,
+           current.bundleIdentifier != required {
+            playback = nil
+        }
+        if usingScriptFallback { scriptController.refresh() }
+    }
+
+    // MARK: Adapter plumbing
+
+    private func ingestAdapter(_ info: TrackInfo?, isDiff: Bool) {
+        // A diff only carries what changed; applying it on top of the current
+        // state is the difference between "position updated" and "everything
+        // the payload omitted just became blank".
+        let state: MediaPlaybackState? = info.map { info in
+            if isDiff, let current = playback {
+                return current.merging(payload: info.payload)
+            }
+            return MediaPlaybackState(payload: info.payload)
+        }
+        if let state, state.hasContent {
+            adapterEverDelivered = true
+        }
+        MediaPayloadLog.record(state, isDiff: isDiff)
+        adapterRestartAttempts = 0
+        if usingScriptFallback {
+            // Adapter came alive — it is strictly better than the fallback.
+            endScriptFallback()
+        }
+        ingest(state, fromFallback: false)
+    }
+
+    private func adapterTerminated() {
+        guard started, mediaEnabled else { return }
+        adapterRestartAttempts += 1
+        if adapterRestartAttempts <= 3 {
+            let delay = Double(adapterRestartAttempts)
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                guard let self, self.started, self.mediaEnabled else { return }
+                self.transport.start()
+            }
+        } else {
+            beginScriptFallbackIfPossible()
+        }
+    }
+
+    private func scheduleFallbackProbe(after seconds: TimeInterval) {
+        fallbackProbeTask?.cancel()
+        fallbackProbeTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            guard let self, !Task.isCancelled else { return }
+            guard self.started, self.mediaEnabled, !self.adapterEverDelivered else { return }
+            self.beginScriptFallbackIfPossible()
+        }
+    }
+
+    private func beginScriptFallbackIfPossible() {
+        guard !usingScriptFallback else { return }
+        let candidates = sourceFilter.scriptPlayer.map { [$0] }
+            ?? MediaScriptPlayerController.PlayerApp.allCases
+        guard candidates.contains(where: \.isRunning) else {
+            // Try again later; a player may launch after us.
+            scheduleFallbackProbe(after: 10)
+            return
+        }
+        usingScriptFallback = true
+        scriptController.restriction = sourceFilter.scriptPlayer
+        scriptController.start()
+    }
+
+    private func endScriptFallback() {
+        usingScriptFallback = false
+        scriptController.stop()
+    }
+
+    // MARK: State ingestion (both sources funnel here)
+
+    private func ingest(_ incoming: MediaPlaybackState?, fromFallback: Bool,
+                        bypassQueueHold: Bool = false) {
+        // Ignore fallback updates while the adapter is authoritative.
+        if fromFallback && !usingScriptFallback { return }
+
+        // Spotify DJ pushes its whole upcoming queue through the now-playing
+        // feed in a burst after an "up next" segment — several different tracks
+        // within a few seconds, every one of them reporting position 0. Showing
+        // whichever arrives last lands on a song further down the queue than
+        // the one actually playing. A track that has not started yet is held
+        // briefly; each new arrival restarts the hold, so only what survives
+        // the burst is committed.
+        if !bypassQueueHold,
+           let candidate = incoming,
+           candidate.hasContent,
+           let current = playback,
+           candidate.trackIdentity != current.trackIdentity,
+           candidate.elapsed < Self.queueHoldPositionThreshold {
+            holdQueuedTrack(candidate)
+            return
+        }
+        cancelQueuedTrack()
+
+        var state = incoming
+
+        // Restrict-to-app filter.
+        if let state_ = state,
+           let required = sourceFilter.bundleIdentifier,
+           let bid = state_.bundleIdentifier,
+           bid != required {
+            state = nil
+        }
+
+        // MediaRemote briefly reports NIL while the active route/player changes.
+        // Clearing immediately makes the whole card disappear between two valid
+        // updates. Retain the verified state for a short grace period and cancel
+        // the clear as soon as the next real payload arrives.
+        if state == nil, playback != nil {
+            pendingPlaybackClearTask?.cancel()
+            pendingPlaybackClearTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(2))
+                guard let self, !Task.isCancelled else { return }
+                let previous = self.playback
+                self.playback = nil
+                self.updateDerived(previous: previous, current: nil)
+            }
+            return
+        }
+        pendingPlaybackClearTask?.cancel()
+        pendingPlaybackClearTask = nil
+
+        let previous = playback
+
+        // Carry artwork forward when an update for the same track omits it.
+        if var state_ = state,
+           let previous,
+           state_.trackIdentity == previous.trackIdentity,
+           state_.artworkImage == nil,
+           previous.artworkImage != nil {
+            state_.artworkImage = previous.artworkImage
+            state = state_
+        }
+
+        playback = state
+
+        updateStall(previous: previous, current: state)
+        updateDerived(previous: previous, current: state)
+        maybeTriggerQuickPeek(previous: previous, current: state)
+    }
+
+    /// A player that buffers keeps reporting `isPlaying`, so the only evidence
+    /// of a stall is that its reported position stops advancing with the clock.
+    /// A payload past this position is genuinely playing, not a queue preview.
+    private static let queueHoldPositionThreshold: TimeInterval = 0.75
+    /// Long enough to outlast a DJ queue burst, short enough that a real track
+    /// change is not visibly late.
+    private static let queueHoldDuration: Duration = .milliseconds(1400)
+
+    private func holdQueuedTrack(_ candidate: MediaPlaybackState) {
+        queuedTrackTask?.cancel()
+        queuedTrackTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.queueHoldDuration)
+            guard let self, !Task.isCancelled else { return }
+            self.queuedTrackTask = nil
+            self.ingest(candidate, fromFallback: false, bypassQueueHold: true)
+        }
+    }
+
+    private func cancelQueuedTrack() {
+        queuedTrackTask?.cancel()
+        queuedTrackTask = nil
+    }
+
+    private func updateStall(previous: MediaPlaybackState?, current: MediaPlaybackState?) {
+        defer { playback?.isStalled = isStalled }
+        guard let current, current.isPlaying else {
+            isStalled = false
+            return
+        }
+        guard let previous,
+              previous.isPlaying,
+              previous.trackIdentity == current.trackIdentity else {
+            isStalled = false
+            return
+        }
+        let wallClock = current.timestamp.timeIntervalSince(previous.timestamp)
+        // Too short a gap cannot distinguish a stall from timestamp jitter, and
+        // a seek moves the position without meaning anything about buffering.
+        guard wallClock > 0.75 else { return }
+        let advanced = current.elapsed - previous.elapsed
+        guard advanced > -1 else {
+            isStalled = false
+            return
+        }
+        isStalled = advanced < wallClock * 0.25
+    }
+
+    private func updateDerived(previous: MediaPlaybackState?, current: MediaPlaybackState?) {
+        guard let current else {
+            sourceAppIcon = nil
+            iconCacheBundleID = nil
+            return
+        }
+
+        // Recompute the tint only when the artwork actually changed.
+        let artworkChanged = current.artworkImage !== previous?.artworkImage
+        if artworkChanged {
+            artworkTint = MediaArtworkColor.tint(for: current.artworkImage)
+        }
+
+        // Cache the source app icon per bundle id.
+        if current.bundleIdentifier != iconCacheBundleID {
+            iconCacheBundleID = current.bundleIdentifier
+            if let bid = current.bundleIdentifier,
+               let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bid) {
+                sourceAppIcon = NSWorkspace.shared.icon(forFile: url.path)
+            } else {
+                sourceAppIcon = nil
+            }
+        }
+    }
+
+    private func maybeTriggerQuickPeek(previous: MediaPlaybackState?, current: MediaPlaybackState?) {
+        guard let current, current.hasContent else { return }
+        let changed: Bool
+        if let previous {
+            changed = previous.trackIdentity != current.trackIdentity
+        } else { changed = current.isPlaying }
+        guard changed else { return }
+
+        quickPeekPlayback = current
+        showQuickPeek = true
+        quickPeekHideTask?.cancel()
+        quickPeekHideTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_800_000_000)
+            guard let self, !Task.isCancelled else { return }
+            self.showQuickPeek = false
+        }
+    }
+
+    // MARK: Controls
+
+    func togglePlayPause() {
+        if usingScriptFallback {
+            scriptController.togglePlayPause()
+        } else {
+            transport.send("toggle_play_pause")
+        }
+        // Optimistic flip so the UI reacts instantly.
+        if var state = playback {
+            let now = Date()
+            state.elapsed = state.extrapolatedElapsed(at: now)
+            state.timestamp = now
+            state.isPlaying.toggle()
+            state.playbackRate = state.isPlaying ? max(state.playbackRate, 1) : 0
+            playback = state
+        }
+    }
+
+    func nextTrack() {
+        usingScriptFallback ? scriptController.nextTrack() : transport.send("next_track")
+    }
+
+    func previousTrack() {
+        usingScriptFallback ? scriptController.previousTrack() : transport.send("previous_track")
+    }
+
+    func seek(to seconds: TimeInterval) {
+        let clamped = max(0, seconds)
+        if usingScriptFallback {
+            scriptController.seek(to: clamped)
+        } else {
+            transport.send("set_time \(clamped)")
+        }
+        if var state = playback {
+            state.elapsed = clamped
+            state.timestamp = Date()
+            playback = state
+        }
+    }
+
+    func toggleShuffle() {
+        let current = playback?.shuffleMode ?? .off
+        let next: MediaPlaybackState.ShuffleMode = current == .off ? .songs : .off
+        if usingScriptFallback {
+            scriptController.setShuffle(next.isOn)
+        } else {
+            // MediaRemote's wire enum is 1-based: 1 off, 2 albums, 3 songs.
+            let wire: Int
+            switch next {
+            case .off: wire = 1
+            case .albums: wire = 2
+            case .songs: wire = 3
+            }
+            transport.send("set_shuffle_mode \(wire)")
+        }
+        if var state = playback {
+            state.shuffleMode = next
+            playback = state
+        }
+    }
+
+    func cycleRepeatMode() {
+        let current = playback?.repeatMode ?? .off
+        let next: MediaPlaybackState.RepeatMode
+        switch current {
+        case .off: next = .all
+        case .all: next = .one
+        case .one: next = .off
+        }
+        if usingScriptFallback {
+            scriptController.setRepeat(next)
+        } else {
+            // MediaRemote's wire enum is 1-based: 1 off, 2 one, 3 all.
+            transport.send("set_repeat_mode \(next.rawValue + 1)")
+        }
+        if var state = playback {
+            state.repeatMode = next
+            playback = state
+        }
+    }
+
+    // MARK: System volume
+
+    /// Re-read the system output volume (call from `onAppear` of the card).
+    private var lastVolumeRead = Date.distantPast
+
+    /// `MediaSystemVolume.read()` runs a synchronous AppleScript on the main
+    /// thread. The card's `onAppear` can fire repeatedly, so rate-limit it —
+    /// external volume changes are already delivered by the HUD observer.
+    func refreshSystemVolume(force: Bool = false) {
+        guard force || Date().timeIntervalSince(lastVolumeRead) > 2 else { return }
+        lastVolumeRead = Date()
+        if let value = MediaSystemVolume.read() {
+            systemVolume = value
+        }
+    }
+
+    /// Live slider updates: published immediately, written with a short throttle.
+    func setSystemVolume(_ value: Double) {
+        let clamped = min(max(value, 0), 1)
+        systemVolume = clamped
+        pendingVolumeWrite?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                MediaSystemVolume.write(self.systemVolume)
+            }
+        }
+        pendingVolumeWrite = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
+    }
+
+    /// Opens the Automation pane so the user can grant AppleScript consent.
+    func openAutomationSettings() {
+        let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")
+        if let url { NSWorkspace.shared.open(url) }
+    }
+}

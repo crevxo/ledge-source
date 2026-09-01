@@ -5,50 +5,50 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Atoll</string>
+	<string>Lunette</string>
 	<key>CFBundleExecutable</key>
-	<string>Atoll</string>
+	<string>Lunette</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.rutmehta.atoll</string>
+	<string>com.santiago.lunette</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Atoll</string>
+	<string>Lunette</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.3.1</string>
+	<string>1.1.3</string>
 	<key>CFBundleVersion</key>
 	<string>6</string>
+	<key>LunetteGitHubOwner</key>
+	<string>crevxo</string>
+	<key>LunetteGitHubRepository</key>
+	<string>lunette</string>
 	<key>LSMinimumSystemVersion</key>
-	<string>14.0</string>
+	<string>14.6</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Atoll controls Music and Spotify playback.</string>
+	<string>Lunette controls Music and Spotify playback.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Lunette analyzes outgoing audio only while its real-time music waveform is visible. Audio is never stored.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Atoll shows a notch notification when Bluetooth devices connect or disconnect.</string>
+	<string>Lunette shows a notch notification when Bluetooth devices connect or disconnect.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Atoll shows your upcoming events in the notch.</string>
+	<string>Lunette shows your upcoming events in the notch.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Atoll uses the camera for the notch mirror.</string>
+	<string>Lunette uses the camera for the notch mirror.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Lunette shows and completes Apple Reminders only in its optional Reminders tool.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>Lunette uses an approximate location only when you enable its optional weather tool.</string>
 	<key>NSCameraUseContinuityCameraDeviceType</key>
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
-	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Atoll uses your location for local weather.</string>
 	<key>NSSupportsAutomaticTermination</key>
 	<false/>
 	<key>NSSupportsSuddenTermination</key>
 	<false/>
-	<key>SUEnableAutomaticChecks</key>
-	<true/>
-	<key>SUFeedURL</key>
-	<string>https://raw.githubusercontent.com/rutmehta/Atoll/main/appcast.xml</string>
-	<key>SUPublicEDKey</key>
-	<string>KHZcj1TD44yGxT1+w1UfJ/auzrcaTVqJWT7+IRM3Avo=</string>
-	<key>SUScheduledCheckInterval</key>
-	<integer>86400</integer>
 </dict>
 </plist>
