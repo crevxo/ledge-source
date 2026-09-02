@@ -28,9 +28,17 @@ struct NotchRootView: View {
         .ignoresSafeArea()
     }
 
+    /// No flare at the bezel. A flare was added when the closed corners looked
+    /// wrong, but the actual fault was the notch height being 2pt short of the
+    /// cutout, which left those corners hanging in the wallpaper where they
+    /// read as a square box. With the height corrected the sides run straight
+    /// into the bezel and disappear into it; a flare on top of that just puts
+    /// ears back on the shape.
+    private let closedFlare: CGFloat = 0
+
     private var notchShape: NotchShape {
         NotchShape(
-            topCornerRadius: vm.state == .open ? 12 : 0,
+            topCornerRadius: vm.state == .open ? 12 : closedFlare,
             bottomCornerRadius: vm.state == .open ? settings.openCornerRadius : 13
         )
     }
@@ -59,18 +67,30 @@ struct NotchRootView: View {
                 OpenNotchView()
                     .frame(width: vm.openSize.width, height: vm.openSize.height)
                     .overlay(alignment: .bottom) { resizeGrips }
-                    .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .top)))
+                    // Arrives a touch behind the shape so the panel is already
+                    // growing when its contents appear.
+                    .transition(.opacity.animation(NotchViewModel.openAnimation.delay(0.06))
+                        .combined(with: .scale(scale: 0.92, anchor: .top)))
             } else {
                 ClosedNotchView()
                     .frame(width: vm.closedSize.width, height: vm.closedSize.height)
-                    .transition(.opacity)
+                    .padding(.horizontal, closedFlare)
+                    .fixedSize()
+                    // Leaving, the wings grow outward with the shape instead of
+                    // blinking off in place — so the closed notch reads as
+                    // expanding into the open panel rather than being replaced
+                    // by it.
+                    .transition(.asymmetric(
+                        insertion: .opacity,
+                        removal: .opacity.combined(with: .scale(scale: 1.3, anchor: .top))
+                    ))
             }
         }
         // Do not accept the panel's always-large proposal while closed. This is
         // what keeps the black surface exactly on the hardware cutout instead
         // of stretching across the menu bar.
         .frame(
-            width: vm.state == .open ? vm.openSize.width : vm.closedSize.width,
+            width: vm.state == .open ? vm.openSize.width : vm.closedSize.width + closedFlare * 2,
             height: vm.state == .open ? vm.openSize.height : vm.closedSize.height,
             alignment: .top
         )

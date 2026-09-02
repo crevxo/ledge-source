@@ -14,7 +14,7 @@ enum MediaPayloadLog {
     private static let queue = DispatchQueue(label: "com.santiago.lunette.media-log", qos: .utility)
 
     nonisolated(unsafe) private static var enabled: Bool?
-    nonisolated(unsafe) private static var bytesWritten = 0
+    nonisolated(unsafe) private static var bytesWritten: Int?
 
     static var url: URL {
         FileManager.default.homeDirectoryForCurrentUser
@@ -45,9 +45,15 @@ enum MediaPayloadLog {
 
         let data = Data(line.utf8)
         queue.async {
-            guard bytesWritten < limit else { return }
-            bytesWritten += data.count
             let url = self.url
+            // Seeded from the file already on disk, so the cap survives a
+            // relaunch instead of restarting the count against the same file.
+            if bytesWritten == nil {
+                let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+                bytesWritten = (attributes?[.size] as? Int) ?? 0
+            }
+            guard (bytesWritten ?? 0) < limit else { return }
+            bytesWritten = (bytesWritten ?? 0) + data.count
             let fm = FileManager.default
             if !fm.fileExists(atPath: url.path) {
                 try? fm.createDirectory(at: url.deletingLastPathComponent(),

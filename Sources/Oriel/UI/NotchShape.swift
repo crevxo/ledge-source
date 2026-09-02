@@ -24,11 +24,18 @@ struct NotchShape: Shape {
         let top = topCornerRadius
         let bottom = bottomCornerRadius
 
+        // Flare control reach. A quadratic curve puts all its bend at the
+        // corner, which reads as the sides popping outward; a cubic with the
+        // control points pulled along each edge eases the curvature in so the
+        // shape blends into the bezel instead of bulging away from it.
+        let ease = top * 0.62
+
         path.move(to: CGPoint(x: rect.minX, y: rect.minY))
         // Top-left outward flare
-        path.addQuadCurve(
+        path.addCurve(
             to: CGPoint(x: rect.minX + top, y: rect.minY + top),
-            control: CGPoint(x: rect.minX + top, y: rect.minY)
+            control1: CGPoint(x: rect.minX + ease, y: rect.minY),
+            control2: CGPoint(x: rect.minX + top, y: rect.minY + top - ease)
         )
         // Left edge
         path.addLine(to: CGPoint(x: rect.minX + top, y: rect.maxY - bottom))
@@ -47,9 +54,10 @@ struct NotchShape: Shape {
         // Right edge
         path.addLine(to: CGPoint(x: rect.maxX - top, y: rect.minY + top))
         // Top-right outward flare
-        path.addQuadCurve(
+        path.addCurve(
             to: CGPoint(x: rect.maxX, y: rect.minY),
-            control: CGPoint(x: rect.maxX - top, y: rect.minY)
+            control1: CGPoint(x: rect.maxX - top, y: rect.minY + top - ease),
+            control2: CGPoint(x: rect.maxX - ease, y: rect.minY)
         )
         path.closeSubpath()
         return path

@@ -107,7 +107,13 @@ final class SettingsStore: ObservableObject {
     /// Dynamic Island style: artwork and waveform flank the cutout itself
     /// instead of sitting in a pill below it.
     @AppStorage("liveActivities.wrapAroundNotch") var wrapAroundNotch = true { willSet { objectWillChange.send() } }
+    /// Drive the wing's waveform from real system audio. Off by default: the
+    /// wing is up for as long as music plays, so this holds a Core Audio
+    /// process tap open the whole time and keeps the macOS audio-capture
+    /// indicator lit. The animated waveform costs nothing.
+    @AppStorage("liveActivities.wingLiveLevels") var wingLiveAudioLevels = false { willSet { objectWillChange.send() } }
     @AppStorage("batteryLiveActivity") var batteryLiveActivity = true { willSet { objectWillChange.send() } }
+    @AppStorage("timerLiveActivity") var timerLiveActivity = true { willSet { objectWillChange.send() } }
 
     // MARK: Custom image
     @AppStorage("appearance.customGIFEnabled") var customGIFEnabled = false { willSet { objectWillChange.send() } }

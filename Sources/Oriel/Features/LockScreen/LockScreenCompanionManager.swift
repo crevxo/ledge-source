@@ -1,11 +1,20 @@
 import AppKit
+import SkyLightWindow
 import SwiftUI
 
-/// Opt-in, read-only companion shown only while macOS reports the screen locked.
+/// Opt-in companion shown on the macOS lock screen.
+///
+/// A plain `NSWindow` cannot appear there at any level — macOS marks it
+/// occluded the moment the session locks, whatever level it is given, which is
+/// a deliberate protection rather than an ordering problem. SkyLight is the
+/// layer the window server itself uses and is the only route onto the lock
+/// screen. It is a private framework, so every use here is failure-tolerant:
+/// if it stops working on a future macOS the card simply never appears.
 @MainActor
 final class LockScreenCompanionManager {
     static let shared = LockScreenCompanionManager()
-    private var window: NSWindow?
+
+    private var controller: NSWindowController?
     private var observers: [NSObjectProtocol] = []
     private init() {}
 
@@ -13,10 +22,12 @@ final class LockScreenCompanionManager {
         guard observers.isEmpty else { return }
         let center = DistributedNotificationCenter.default()
         observers = [
-            center.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
+            center.addObserver(forName: .init("com.apple.screenIsLocked"),
+                               object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in self?.show() }
             },
-            center.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
+            center.addObserver(forName: .init("com.apple.screenIsUnlocked"),
+                               object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in self?.hide() }
             },
         ]
@@ -31,51 +42,56 @@ final class LockScreenCompanionManager {
 
     private func show() {
         guard SettingsStore.shared.lockScreenCompanionEnabled,
-              let screen = NSScreen.main else { return }
-        let width: CGFloat = 420
-        let frame = NSRect(x: screen.frame.midX - width / 2, y: screen.frame.maxY - 150, width: width, height: 92)
-        let panel = window ?? NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.setFrame(frame, display: true)
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.level = .screenSaver
-        panel.ignoresMouseEvents = true
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        panel.contentView = NSHostingView(rootView: LockScreenCompanionView())
-        window = panel
-        panel.orderFrontRegardless()
+              controller == nil,
+              // `NSScreen.main` is the screen with key focus, which can be nil
+              // once the session is locked.
+              let screen = NSScreen.main ?? NotchGeometry.preferredScreen() ?? NSScreen.screens.first
+        else { return }
+
+        let notch = NotchGeometry.forScreen(screen).notchSize
+        let card = AnyView(
+            LockScreenOverlay(screenSize: screen.frame.size, notchSize: notch)
+        )
+        controller = SkyLightOperator.shared.delegateView(card, toScreen: screen)
     }
 
-    private func hide() { window?.orderOut(nil) }
+    private func hide() {
+        controller?.close()
+        controller = nil
+    }
+
+    private static let cardSize = CGSize(width: 300, height: 168)
 }
 
-private struct LockScreenCompanionView: View {
-    @ObservedObject private var music = MusicManager.shared
-    @ObservedObject private var timer = TimerManager.shared
-    @ObservedObject private var weather = WeatherManager.shared
-    @ObservedObject private var battery = BatteryMonitor.shared
+
+/// What Lunette draws on the lock screen: a padlock under the notch.
+///
+/// It cannot go *inside* the cutout. That region exists in the coordinate
+/// space but has no pixels behind it — it is a hole in the panel — so anything
+/// drawn there is hidden by the camera housing. A screenshot still shows it,
+/// because `screencapture` reads the framebuffer rather than the glass, which
+/// makes screenshots a misleading way to check this particular area.
+///
+/// So the badge hangs just below the cutout on its own capsule, the same way
+/// Lunette's closed-notch activities do.
+private struct LockScreenOverlay: View {
+    let screenSize: CGSize
+    let notchSize: CGSize
 
     var body: some View {
-        HStack(spacing: 14) {
-            if let playback = music.playback, playback.hasContent {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(playback.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    Text(playback.artist).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if timer.countdownPhase == .running {
-                Label(MediaPlaybackState.formatTime(timer.countdownRemaining), systemImage: "timer").monospacedDigit()
-            }
-            if let snapshot = weather.snapshot {
-                Label("\(Int(snapshot.temperature.rounded()))°", systemImage: snapshot.symbol)
-            }
-            if battery.hasBattery {
-                Label("\(battery.percentage)%", systemImage: battery.isCharging ? "battery.100.bolt" : "battery.100")
-            }
+        ZStack(alignment: .top) {
+            Color.clear
+            Image(systemName: "lock.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.92))
+                .frame(width: 34, height: 24)
+                .background(Capsule(style: .continuous).fill(.black.opacity(0.92)))
+                .overlay(Capsule(style: .continuous).strokeBorder(.white.opacity(0.10), lineWidth: 0.75))
+                .shadow(color: .black.opacity(0.3), radius: 6, y: 2)
+                // Clear of the cutout, plus a small gap.
+                .padding(.top, notchSize.height + 6)
         }
-        .padding(.horizontal, 18)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .foregroundStyle(.white)
-        .background(.black.opacity(0.86), in: Capsule())
+        .frame(width: screenSize.width, height: screenSize.height)
+        .allowsHitTesting(false)
     }
 }

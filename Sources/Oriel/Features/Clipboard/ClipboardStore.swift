@@ -47,7 +47,15 @@ final class ClipboardStore: ObservableObject {
     /// switched apps, so the app that was frontmost when the copy happened
     /// must still be able to veto the capture.
     private var recentFrontmost: [(id: String, at: Date)] = []
-    private var imageCache: [String: NSImage] = [:]
+    /// `NSCache` rather than a dictionary: history holds up to 500 items and
+    /// screenshots are the common case, so an unbounded map would pin every
+    /// bitmap the user ever scrolled past. This also evicts under memory
+    /// pressure, which matters on a 8 GB machine.
+    private let imageCache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 40
+        return cache
+    }()
 
     private init() { load() }
 
@@ -129,15 +137,15 @@ final class ClipboardStore: ObservableObject {
     /// each time would put multi-megabyte decodes on the main thread.
     func image(for entry: ClipboardEntry) -> NSImage? {
         guard let filename = entry.imageFilename else { return nil }
-        if let cached = imageCache[filename] { return cached }
+        if let cached = imageCache.object(forKey: filename as NSString) { return cached }
         guard let image = NSImage(contentsOf: Self.assetsDirectory.appendingPathComponent(filename)) else { return nil }
-        imageCache[filename] = image
+        imageCache.setObject(image, forKey: filename as NSString)
         return image
     }
 
     private func discardImage(_ filename: String?) {
         guard let filename else { return }
-        imageCache.removeValue(forKey: filename)
+        imageCache.removeObject(forKey: filename as NSString)
         try? fileManager.removeItem(at: Self.assetsDirectory.appendingPathComponent(filename))
     }
 

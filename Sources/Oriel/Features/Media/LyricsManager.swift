@@ -219,13 +219,19 @@ struct SyncedLyricsView: View {
                     Text(manager.lines.indices.contains(index) ? manager.lines[index].text : "")
                         .font(.system(size: 13, weight: .semibold))
                         .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .contentTransition(.numericText())
+                        // Never truncate a lyric. Three lines of room, and the
+                        // text shrinks to fit rather than losing words — a
+                        // clipped line is worse than a slightly smaller one.
+                        .lineLimit(3)
+                        .minimumScaleFactor(0.62)
+                        .frame(maxWidth: .infinity)
                 }
             } else if manager.isLoading {
                 ProgressView().controlSize(.small)
             }
         }
-        .frame(maxWidth: .infinity, minHeight: manager.isLoading || !manager.lines.isEmpty ? 34 : 0)
+        // A fixed slot, so the card does not jump as lines change length.
+        .frame(maxWidth: .infinity)
+        .frame(height: manager.isLoading || !manager.lines.isEmpty ? 42 : 0)
     }
 }

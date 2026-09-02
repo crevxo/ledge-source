@@ -73,7 +73,7 @@ struct MediaPlayerCard: View {
                     volumeRow
                 }
                 .frame(height: lyrics.lyricsEnabled && (lyrics.isLoading || !lyrics.lines.isEmpty)
-                       ? min(190, max(152, geo.size.height - 32))
+                       ? min(200, max(160, geo.size.height - 32))
                        : 152)
             }
             .padding(16)

@@ -211,7 +211,7 @@ final class NotchController: NSObject {
         let size = CGSize(
             width: isOpen
                 ? max(openSize.width, viewModel.closedSize.width) + framePadding * 2
-                : max(viewModel.closedSize.width, closedActivityWidth),
+                : max(viewModel.closedSize.width + 48, closedActivityWidth),
             height: isOpen
                 ? openSize.height + framePadding
                 : viewModel.closedSize.height + closedActivityHeight

@@ -30,16 +30,18 @@ struct NotchGeometry: Equatable {
             // macOS reports no cutout size. The two available signals bracket
             // it: `safeAreaInsets.top` is the content inset beside the notch
             // and reads short (32 on an M3 Air), while the menu bar's full
-            // height reads long (34). The cutout sits between them, so split
-            // the difference — 33 on that machine, matched by eye. Anything
-            // this misses is corrected by the Notch fit sliders in settings.
+            // height reads long (34). The cutout sits between them, nearer the
+            // inset — a quarter of the way gives 32.5 on that machine, matched
+            // by eye. Half-points matter here, so this is deliberately not
+            // rounded. Anything it misses is corrected by the Notch fit
+            // sliders in settings.
             let menuBarHeight = frame.maxY - screen.visibleFrame.maxY
             let height = menuBarHeight > topInset
-                ? (topInset + menuBarHeight) / 2
+                ? topInset + (menuBarHeight - topInset) * 0.25
                 : topInset
             return NotchGeometry(
                 screenFrame: frame,
-                notchSize: CGSize(width: width, height: height.rounded()),
+                notchSize: CGSize(width: width, height: height),
                 hasHardwareNotch: true
             )
         }

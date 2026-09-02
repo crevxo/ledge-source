@@ -49,6 +49,7 @@ struct MediaClosedWingLeft: View {
 /// Animates only while playing; tinted with the artwork average color.
 struct MediaClosedWingRight: View {
     @ObservedObject private var manager = MusicManager.shared
+    @AppStorage("liveActivities.wingLiveLevels") private var liveLevels = false
 
     var body: some View {
         // Only while actually playing — the paused stubs read as four mystery
@@ -58,17 +59,32 @@ struct MediaClosedWingRight: View {
            let playback = manager.playback,
            playback.hasContent,
            playback.isPlaying {
-            // The same meter the open player uses, so the wing shows real
-            // levels when the user has live audio enabled.
-            RealAudioWaveform(
-                isPlaying: true,
-                isStalled: manager.isStalled,
-                tint: manager.artworkTint,
-                barCount: 4,
-                maxBarHeight: 13,
-                barWidth: 2.5,
-                spacing: 2.5
-            )
+            // The wing is up for as long as music plays, so real capture here
+            // holds a Core Audio process tap open for whole albums and keeps
+            // the macOS audio-capture indicator lit. That is the user's call
+            // to make, not a default.
+            Group {
+                if liveLevels {
+                    RealAudioWaveform(
+                        isPlaying: true,
+                        isStalled: manager.isStalled,
+                        tint: manager.artworkTint,
+                        barCount: 4,
+                        maxBarHeight: 13,
+                        barWidth: 2.5,
+                        spacing: 2.5
+                    )
+                } else {
+                    MediaAudioVisualizer(
+                        isPlaying: !manager.isStalled,
+                        tint: manager.artworkTint,
+                        barCount: 4,
+                        maxBarHeight: 13,
+                        barWidth: 2.5,
+                        spacing: 2.5
+                    )
+                }
+            }
             .padding(.trailing, 6)
             .padding(.leading, 5)
             .frame(maxHeight: .infinity, alignment: .center)

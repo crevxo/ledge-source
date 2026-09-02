@@ -48,9 +48,11 @@ final class UpdateManager: ObservableObject {
         let lastCheck = UserDefaults.standard.object(forKey: key) as? Date ?? .distantPast
         guard Date().timeIntervalSince(lastCheck) >= 24 * 60 * 60 else { return }
         Task {
-            if await checkForUpdates() {
-                UserDefaults.standard.set(Date(), forKey: key)
-            }
+            await checkForUpdates()
+            // Record the attempt, not just a success. Otherwise one launch
+            // while offline means retrying on every launch thereafter instead
+            // of honouring the daily interval.
+            UserDefaults.standard.set(Date(), forKey: key)
         }
     }
 

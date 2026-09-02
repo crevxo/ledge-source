@@ -17,17 +17,17 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.1.3</string>
+	<string>1.0</string>
 	<key>CFBundleVersion</key>
-	<string>6</string>
-	<key>LunetteGitHubOwner</key>
-	<string>crevxo</string>
-	<key>LunetteGitHubRepository</key>
-	<string>lunette</string>
+	<string>1</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.6</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>LunetteGitHubOwner</key>
+	<string>crevxo</string>
+	<key>LunetteGitHubRepository</key>
+	<string>lunette</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Lunette controls Music and Spotify playback.</string>
 	<key>NSAudioCaptureUsageDescription</key>
@@ -38,14 +38,14 @@
 	<string>Lunette shows your upcoming events in the notch.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Lunette uses the camera for the notch mirror.</string>
-	<key>NSRemindersFullAccessUsageDescription</key>
-	<string>Lunette shows and completes Apple Reminders only in its optional Reminders tool.</string>
-	<key>NSLocationUsageDescription</key>
-	<string>Lunette uses an approximate location only when you enable its optional weather tool.</string>
 	<key>NSCameraUseContinuityCameraDeviceType</key>
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSLocationUsageDescription</key>
+	<string>Lunette uses an approximate location only when you enable its optional weather tool.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Lunette shows and completes Apple Reminders only in its optional Reminders tool.</string>
 	<key>NSSupportsAutomaticTermination</key>
 	<false/>
 	<key>NSSupportsSuddenTermination</key>

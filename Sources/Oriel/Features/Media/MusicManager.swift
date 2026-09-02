@@ -335,7 +335,14 @@ final class MusicManager: ObservableObject {
     }
 
     private func updateStall(previous: MediaPlaybackState?, current: MediaPlaybackState?) {
-        defer { playback?.isStalled = isStalled }
+        // Only on an actual transition: `playback` was just assigned and has
+        // already published, so writing it unconditionally would cost a second
+        // SwiftUI invalidation pass on every media update.
+        defer {
+            if playback != nil, playback?.isStalled != isStalled {
+                playback?.isStalled = isStalled
+            }
+        }
         guard let current, current.isPlaying else {
             isStalled = false
             return
