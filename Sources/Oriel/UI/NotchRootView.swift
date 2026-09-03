@@ -9,6 +9,11 @@ struct NotchRootView: View {
     @ObservedObject private var music = MusicManager.shared
     @State private var isHoveringGrip = false
     @State private var dragStartSize: CGSize?
+    /// Drives the surface independently from `vm.state`. The panel window has
+    /// to expand before SwiftUI receives the open state; tying the shell size
+    /// straight to that state is what let the open content pop in at its final
+    /// centre position.
+    @State private var openRevealProgress: CGFloat = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -38,6 +43,27 @@ struct NotchRootView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea()
+        .onAppear {
+            openRevealProgress = vm.state == .open ? 1 : 0
+        }
+        .onChange(of: vm.state) { _, state in
+            if state == .open {
+                // First render the expanded content behind the *closed* notch,
+                // then grow the shell on the next display pass. That gives the
+                // clip shape a real source geometry to reveal from.
+                openRevealProgress = 0
+                DispatchQueue.main.async {
+                    guard vm.state == .open else { return }
+                    withAnimation(NotchViewModel.openAnimation) {
+                        openRevealProgress = 1
+                    }
+                }
+            } else {
+                withAnimation(NotchViewModel.closeAnimation) {
+                    openRevealProgress = 0
+                }
+            }
+        }
     }
 
     /// Grow the bezel flare with the wings. At rest it is exactly zero, so the
@@ -48,13 +74,24 @@ struct NotchRootView: View {
     }
 
     private var renderedNotchWidth: CGFloat {
-        vm.state == .open ? vm.openSize.width : vm.closedSize.width
+        surfaceSize.width
+    }
+
+    private var surfaceSize: CGSize {
+        let closed = vm.closedSize
+        let open = vm.openSize
+        let progress = openRevealProgress.clamped(to: 0...1)
+        return CGSize(
+            width: closed.width + (open.width - closed.width) * progress,
+            height: closed.height + (open.height - closed.height) * progress
+        )
     }
 
     private var notchShape: NotchShape {
-        NotchShape(
-            topCornerRadius: vm.state == .open ? 12 : closedTopRadius,
-            bottomCornerRadius: vm.state == .open ? settings.openCornerRadius : 13
+        let progress = openRevealProgress.clamped(to: 0...1)
+        return NotchShape(
+            topCornerRadius: closedTopRadius + (12 - closedTopRadius) * progress,
+            bottomCornerRadius: 13 + (settings.openCornerRadius - 13) * progress
         )
     }
 
@@ -82,29 +119,27 @@ struct NotchRootView: View {
                 OpenNotchView()
                     .frame(width: vm.openSize.width, height: vm.openSize.height)
                     .overlay(alignment: .bottom) { resizeGrips }
-                    // Arrives a touch behind the shape so the panel is already
-                    // growing when its contents appear.
-                    .transition(.opacity.animation(NotchViewModel.openAnimation.delay(0.06))
-                        .combined(with: .scale(scale: 0.92, anchor: .top)))
+                    // The shell is the animation. Keeping the content at its
+                    // final layout and inserting it without a separate fade or
+                    // scale lets the animating notch clip reveal it from the
+                    // cutout downward instead of popping it into the middle of
+                    // an already-expanded panel.
+                    .transition(.identity)
             } else {
                 ClosedNotchView()
                     .frame(width: vm.closedSize.width, height: vm.closedSize.height)
-                    // Leaving, the wings grow outward with the shape instead of
-                    // blinking off in place — so the closed notch reads as
-                    // expanding into the open panel rather than being replaced
-                    // by it.
-                    .transition(.asymmetric(
-                        insertion: .opacity,
-                        removal: .opacity.combined(with: .scale(scale: 1.3, anchor: .top))
-                    ))
+                    // Let the enclosing shell carry the morph. Scaling this
+                    // independent layer made the closed notch read as a second
+                    // animation, disconnected from the expanding surface.
+                    .transition(.opacity)
             }
         }
         // Do not accept the panel's always-large proposal while closed. This is
         // what keeps the black surface exactly on the hardware cutout instead
         // of stretching across the menu bar.
         .frame(
-            width: vm.state == .open ? vm.openSize.width : vm.closedSize.width,
-            height: vm.state == .open ? vm.openSize.height : vm.closedSize.height,
+            width: surfaceSize.width,
+            height: surfaceSize.height,
             alignment: .top
         )
         .background(
@@ -180,7 +215,6 @@ struct NotchRootView: View {
             vm.open(tab: .shelf)
             return true
         }
-        .animation(vm.state == .open ? NotchViewModel.openAnimation : NotchViewModel.closeAnimation, value: vm.state)
     }
 
 

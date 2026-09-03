@@ -95,8 +95,13 @@ final class NotchController: NSObject {
                 guard let self else { return }
                 if state == .open {
                     // `@Published` emits from willSet: expand the containing
-                    // window first so the opening morph cannot clip.
+                    // window first so the opening morph cannot clip. Force the
+                    // hosting view to adopt the new coordinate space while the
+                    // model still describes the closed notch; the subsequent
+                    // reveal then starts from the fixed screen centre instead
+                    // of the old window's off-centre local coordinate.
                     self.applyFrame(for: .open)
+                    self.panel.contentView?.layoutSubtreeIfNeeded()
                 } else {
                     // Let the shape finish collapsing before shrinking the
                     // window around it.

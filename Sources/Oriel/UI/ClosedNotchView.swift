@@ -123,10 +123,10 @@ private struct WingWidthReader: View {
             .allowsHitTesting(false)
     }
 
-    /// Artwork (20) and the visualiser (4 bars of 2.5 + 3 gaps of 2.5) each
-    /// sit inside 5pt of padding per side. Keep in step with
-    /// `MediaClosedWingLeft` / `MediaClosedWingRight`.
-    static let naturalWidth: CGFloat = 20 + 10
+    /// Artwork and the visualiser use the same fixed wing width, with enough
+    /// outer clearance for the curved bezel flare and inner clearance for the
+    /// physical cutout. Keep this tied to `MediaClosedWingLeft` / Right.
+    static let naturalWidth: CGFloat = ClosedMediaWingMetrics.width
 
     /// Ring (14) + gap (5) + "88:88" at 12pt rounded monospaced (~38) inside
     /// 8pt padding per side. Keep in step with `TimerClosedWing`.
@@ -321,4 +321,3 @@ private struct NotchBubbleModifier: ViewModifier, Animatable {
             .blur(radius: 2.5 * (1 - progress))
     }
 }
-

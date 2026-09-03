@@ -1,6 +1,19 @@
 import AppKit
 import SwiftUI
 
+/// Fixed closed-wing dimensions. Both sides reserve this exact width so the
+/// hardware cutout remains centred even though artwork and the waveform have
+/// different intrinsic widths.
+enum ClosedMediaWingMetrics {
+    static let width: CGFloat = 34
+    static let artworkSize: CGFloat = 20
+    static let artworkOuterInset: CGFloat = 7
+    static let artworkInnerInset: CGFloat = 7
+    static let waveformWidth: CGFloat = 18
+    static let waveformInnerInset: CGFloat = 8
+    static let waveformOuterInset: CGFloat = 8
+}
+
 /// Compact artwork thumbnail for the left wing of the closed notch.
 /// Renders nothing when media is disabled or idle (integrator can gate
 /// `wingWidth` on `MusicManager.shared.playback != nil`).
@@ -10,11 +23,10 @@ struct MediaClosedWingLeft: View {
     var body: some View {
         if manager.mediaEnabled, let playback = manager.playback, playback.hasContent {
             thumbnail(playback)
-                // The six-point outer flare narrows the first rows of the
-                // wing. Shift one point inward so artwork never grazes it,
-                // without changing the wing's measured width.
-                .padding(.leading, 6)
-                .padding(.trailing, 4)
+                // Keep the thumbnail clear of both the outer flare and the
+                // physical cutout. The wing itself supplies the black margin.
+                .padding(.leading, ClosedMediaWingMetrics.artworkOuterInset)
+                .padding(.trailing, ClosedMediaWingMetrics.artworkInnerInset)
                 .frame(maxHeight: .infinity, alignment: .center)
                 .transition(.opacity.combined(with: .scale(scale: 0.6)))
         }
@@ -41,7 +53,8 @@ struct MediaClosedWingLeft: View {
                     )
             }
         }
-        .frame(width: 20, height: 20)
+        .frame(width: ClosedMediaWingMetrics.artworkSize,
+               height: ClosedMediaWingMetrics.artworkSize)
         .clipShape(RoundedRectangle(cornerRadius: 2.5, style: .continuous))
         .opacity(playback.isPlaying ? 1 : 0.55)
         .animation(.easeOut(duration: 0.25), value: playback.isPlaying)
@@ -88,8 +101,14 @@ struct MediaClosedWingRight: View {
                     )
                 }
             }
-            .padding(.trailing, 6)
-            .padding(.leading, 5)
+            // Give the waveform the same deliberate breathing room as the
+            // artwork; its bars are narrower, so it receives a fixed canvas
+            // before the symmetrical wing insets are applied.
+            .frame(width: ClosedMediaWingMetrics.waveformWidth,
+                   height: 13,
+                   alignment: .center)
+            .padding(.leading, ClosedMediaWingMetrics.waveformInnerInset)
+            .padding(.trailing, ClosedMediaWingMetrics.waveformOuterInset)
             .frame(maxHeight: .infinity, alignment: .center)
             .transition(.opacity.combined(with: .scale(scale: 0.6)))
         }

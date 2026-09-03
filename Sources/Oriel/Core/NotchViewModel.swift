@@ -89,7 +89,12 @@ final class NotchViewModel: ObservableObject {
         closeTask?.cancel()
         if let tab { self.tab = tab }
         guard state != .open else { return }
-        withAnimation(Self.openAnimation) { state = .open }
+        // The containing NSPanel must widen before the surface can animate.
+        // Animating this state mutation also animates the hosting view's local
+        // centre as its coordinate space changes, which makes the notch slide
+        // in from one side. NotchRootView owns the actual reveal animation once
+        // the enlarged window has been laid out around the same screen centre.
+        state = .open
         onStateChange?(.open)
     }
 
