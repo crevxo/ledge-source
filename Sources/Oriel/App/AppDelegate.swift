@@ -81,7 +81,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SystemStatsManager.shared.stop()
         DragDetector.shared.stop()
         ShelfAutomationManager.shared.stop()
-        LockScreenCompanionManager.shared.stop()
         KeepAwakeManager.shared.stop()
         ShelfStore.shared.handleAppWillTerminate()
         NotesStore.shared.flush()
@@ -233,9 +232,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             screenshots: settings.watchScreenshots,
             downloads: settings.watchDownloads
         )
-        settings.lockScreenCompanionEnabled
-            ? LockScreenCompanionManager.shared.start()
-            : LockScreenCompanionManager.shared.stop()
         if !settings.systemStatsEnabled { SystemStatsManager.shared.stop() }
     }
 

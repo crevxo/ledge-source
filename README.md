@@ -54,7 +54,4 @@ The app bundle is written to `dist/Lunette.app`.
 
 Lunette began from the MIT-licensed Atoll clean-room implementation. The original
 copyright and license are preserved in `LICENSE`. The media layer uses the
-MIT-licensed `mediaremote-adapter` package. The lock screen uses the
-MIT-licensed [SkyLightWindow](https://github.com/Lakr233/SkyLightWindow), which
-is the only way to render there — macOS marks an ordinary window occluded the
-moment the session locks, whatever window level it is given.
+MIT-licensed `mediaremote-adapter` package.

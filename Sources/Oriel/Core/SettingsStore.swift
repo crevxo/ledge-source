@@ -69,7 +69,6 @@ final class SettingsStore: ObservableObject {
     @AppStorage("shelf.watchDownloads") var watchDownloads = false { willSet { objectWillChange.send() } }
     @AppStorage("weather.enabled") var weatherEnabled = false { willSet { objectWillChange.send() } }
     @AppStorage("systemStats.enabled") var systemStatsEnabled = false { willSet { objectWillChange.send() } }
-    @AppStorage("lockScreen.enabled") var lockScreenCompanionEnabled = false { willSet { objectWillChange.send() } }
 
     // MARK: Appearance
     @AppStorage("openCornerRadius") var openCornerRadius = 24.0 { willSet { objectWillChange.send() } }

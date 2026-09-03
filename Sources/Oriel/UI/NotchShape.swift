@@ -1,7 +1,12 @@
 import SwiftUI
 
-/// The classic notch silhouette: top corners flare outward into the menu bar,
-/// bottom corners are rounded inward.
+/// The notch silhouette: the sides flare outward as they reach the bezel, and
+/// the bottom corners are rounded inward.
+///
+/// The flare lives *inside* the shape's width — the path spans the full rect at
+/// the very top and narrows by `topCornerRadius` per side below it. Widening
+/// the frame to make room for the flare instead pushes the black out past the
+/// hardware cutout, which shows up as ears either side of the notch.
 struct NotchShape: Shape {
     var topCornerRadius: CGFloat
     var bottomCornerRadius: CGFloat
@@ -14,50 +19,38 @@ struct NotchShape: Shape {
         }
     }
 
-    init(topCornerRadius: CGFloat = 8, bottomCornerRadius: CGFloat = 13) {
+    init(topCornerRadius: CGFloat = 6, bottomCornerRadius: CGFloat = 14) {
         self.topCornerRadius = topCornerRadius
         self.bottomCornerRadius = bottomCornerRadius
     }
 
     func path(in rect: CGRect) -> Path {
         var path = Path()
-        let top = topCornerRadius
-        let bottom = bottomCornerRadius
-
-        // Flare control reach. A quadratic curve puts all its bend at the
-        // corner, which reads as the sides popping outward; a cubic with the
-        // control points pulled along each edge eases the curvature in so the
-        // shape blends into the bezel instead of bulging away from it.
-        let ease = top * 0.62
+        let top = max(0, min(topCornerRadius, rect.width / 2))
+        let bottom = max(0, min(bottomCornerRadius, rect.width / 2 - top))
 
         path.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        // Top-left outward flare
-        path.addCurve(
+        // Top-left flare, tangent to the bezel at the start and to the side
+        // below it, so the black meets the top edge with no gap.
+        path.addQuadCurve(
             to: CGPoint(x: rect.minX + top, y: rect.minY + top),
-            control1: CGPoint(x: rect.minX + ease, y: rect.minY),
-            control2: CGPoint(x: rect.minX + top, y: rect.minY + top - ease)
+            control: CGPoint(x: rect.minX + top, y: rect.minY)
         )
-        // Left edge
         path.addLine(to: CGPoint(x: rect.minX + top, y: rect.maxY - bottom))
-        // Bottom-left rounded corner
         path.addQuadCurve(
             to: CGPoint(x: rect.minX + top + bottom, y: rect.maxY),
             control: CGPoint(x: rect.minX + top, y: rect.maxY)
         )
-        // Bottom edge
         path.addLine(to: CGPoint(x: rect.maxX - top - bottom, y: rect.maxY))
-        // Bottom-right rounded corner
         path.addQuadCurve(
             to: CGPoint(x: rect.maxX - top, y: rect.maxY - bottom),
             control: CGPoint(x: rect.maxX - top, y: rect.maxY)
         )
-        // Right edge
         path.addLine(to: CGPoint(x: rect.maxX - top, y: rect.minY + top))
-        // Top-right outward flare
-        path.addCurve(
+        // Top-right flare
+        path.addQuadCurve(
             to: CGPoint(x: rect.maxX, y: rect.minY),
-            control1: CGPoint(x: rect.maxX - top, y: rect.minY + top - ease),
-            control2: CGPoint(x: rect.maxX - ease, y: rect.minY)
+            control: CGPoint(x: rect.maxX - top, y: rect.minY)
         )
         path.closeSubpath()
         return path

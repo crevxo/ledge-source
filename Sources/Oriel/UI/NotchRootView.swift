@@ -28,17 +28,23 @@ struct NotchRootView: View {
         .ignoresSafeArea()
     }
 
-    /// No flare at the bezel. A flare was added when the closed corners looked
-    /// wrong, but the actual fault was the notch height being 2pt short of the
-    /// cutout, which left those corners hanging in the wallpaper where they
-    /// read as a square box. With the height corrected the sides run straight
-    /// into the bezel and disappear into it; a flare on top of that just puts
-    /// ears back on the shape.
-    private let closedFlare: CGFloat = 0
+    /// Rounding where the closed shape meets the bezel — but only once the
+    /// wings are out.
+    ///
+    /// Idle, the shape's top corners sit exactly on the hardware cutout, which
+    /// hides them; a flare there is what put visible ears on the notch before.
+    /// Extended, those corners land on real pixels either side of the cutout,
+    /// where a hard 90° edge against the bezel is obvious.
+    /// Rounding where the closed shape meets the bezel — but only once the
+    /// wings are out. Idle, the shape's top corners sit exactly on the hardware
+    /// cutout, which hides them. Extended, they land on real pixels either side
+    /// of it, where a hard 90° edge against the bezel is obvious.
+    /// Square where the closed shape meets the bezel.
+    private var closedTopRadius: CGFloat { 0 }
 
     private var notchShape: NotchShape {
         NotchShape(
-            topCornerRadius: vm.state == .open ? 12 : closedFlare,
+            topCornerRadius: vm.state == .open ? 12 : closedTopRadius,
             bottomCornerRadius: vm.state == .open ? settings.openCornerRadius : 13
         )
     }
@@ -74,8 +80,6 @@ struct NotchRootView: View {
             } else {
                 ClosedNotchView()
                     .frame(width: vm.closedSize.width, height: vm.closedSize.height)
-                    .padding(.horizontal, closedFlare)
-                    .fixedSize()
                     // Leaving, the wings grow outward with the shape instead of
                     // blinking off in place — so the closed notch reads as
                     // expanding into the open panel rather than being replaced
@@ -90,7 +94,7 @@ struct NotchRootView: View {
         // what keeps the black surface exactly on the hardware cutout instead
         // of stretching across the menu bar.
         .frame(
-            width: vm.state == .open ? vm.openSize.width : vm.closedSize.width + closedFlare * 2,
+            width: vm.state == .open ? vm.openSize.width : vm.closedSize.width,
             height: vm.state == .open ? vm.openSize.height : vm.closedSize.height,
             alignment: .top
         )

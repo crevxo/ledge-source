@@ -36,11 +36,6 @@ struct UtilitiesSettingsView: View {
                 Text("Off by default. When enabled, it samples every two seconds only while the Stats pane is visible.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Section("Lock screen") {
-                Toggle("Read-only lock-screen companion", isOn: $settings.lockScreenCompanionEnabled)
-                Text("Shows current media, a running timer, cached weather, and battery status. It does not expose notes or clipboard history.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
         }
         .formStyle(.grouped)
     }
