@@ -103,14 +103,25 @@ struct MediaPlayerCard: View {
                             .stroke(Color.white.opacity(0.1), lineWidth: 1)
                     )
             } else {
+                // Some tracks genuinely have no artwork anywhere — a local file
+                // with no embedded image. The source app's icon at least says
+                // what is playing this, which a generic note does not.
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(Color.white.opacity(0.08))
                     .frame(width: size, height: size)
-                    .overlay(
-                        Image(systemName: "music.note")
-                            .font(.system(size: 40, weight: .light))
-                            .foregroundStyle(.white.opacity(0.3))
-                    )
+                    .overlay {
+                        if let icon = manager.sourceAppIcon {
+                            Image(nsImage: icon)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: size * 0.42, height: size * 0.42)
+                                .opacity(0.55)
+                        } else {
+                            Image(systemName: "music.note")
+                                .font(.system(size: 40, weight: .light))
+                                .foregroundStyle(.white.opacity(0.3))
+                        }
+                    }
             }
         }
         .scaleEffect(playback.isPlaying ? 1 : 0.94)

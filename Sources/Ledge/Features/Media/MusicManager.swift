@@ -98,6 +98,9 @@ final class MusicManager: ObservableObject {
     private var fallbackProbeTask: Task<Void, Never>?
     private var quickPeekHideTask: Task<Void, Never>?
     private var pendingPlaybackClearTask: Task<Void, Never>?
+    /// Track we have already asked the player about, so a track with genuinely
+    /// no artwork is not re-queried on every update.
+    private var artworkBackfillIdentity: String?
     private var queuedTrackTask: Task<Void, Never>?
     /// Player says it is playing, but the position is not advancing.
     @Published private(set) var isStalled = false
@@ -308,6 +311,7 @@ final class MusicManager: ObservableObject {
 
         updateStall(previous: previous, current: state)
         updateDerived(previous: previous, current: state)
+        backfillArtworkIfNeeded(state)
         maybeTriggerQuickPeek(previous: previous, current: state)
     }
 
@@ -363,6 +367,24 @@ final class MusicManager: ObservableObject {
             return
         }
         isStalled = advanced < wallClock * 0.25
+    }
+
+    /// MediaRemote omits artwork for some items — a local file played through
+    /// Spotify arrives with full metadata and no image. Ask the player itself.
+    private func backfillArtworkIfNeeded(_ state: MediaPlaybackState?) {
+        guard let state, state.hasContent, state.artworkImage == nil else { return }
+        let identity = state.trackIdentity
+        guard artworkBackfillIdentity != identity else { return }
+        artworkBackfillIdentity = identity
+        let bundleID = state.bundleIdentifier
+
+        Task { @MainActor [weak self] in
+            guard let image = await MediaArtworkBackfill.artwork(forBundleIdentifier: bundleID) else { return }
+            guard let self, self.playback?.trackIdentity == identity,
+                  self.playback?.artworkImage == nil else { return }
+            self.playback?.artworkImage = image
+            self.artworkTint = MediaArtworkColor.tint(for: image)
+        }
     }
 
     private func updateDerived(previous: MediaPlaybackState?, current: MediaPlaybackState?) {
