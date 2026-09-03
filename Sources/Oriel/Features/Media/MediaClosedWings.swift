@@ -10,8 +10,11 @@ struct MediaClosedWingLeft: View {
     var body: some View {
         if manager.mediaEnabled, let playback = manager.playback, playback.hasContent {
             thumbnail(playback)
-                .padding(.leading, 5)
-                .padding(.trailing, 5)
+                // The six-point outer flare narrows the first rows of the
+                // wing. Shift one point inward so artwork never grazes it,
+                // without changing the wing's measured width.
+                .padding(.leading, 6)
+                .padding(.trailing, 4)
                 .frame(maxHeight: .infinity, alignment: .center)
                 .transition(.opacity.combined(with: .scale(scale: 0.6)))
         }
@@ -92,4 +95,3 @@ struct MediaClosedWingRight: View {
         }
     }
 }
-

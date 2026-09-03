@@ -24,23 +24,32 @@ struct NotchRootView: View {
             }
             Spacer(minLength: 0)
         }
+        // Match the panel's offscreen render margin. The clipped shape begins
+        // at the real screen edge; only this cap lives above the display.
+        .padding(.top, vm.geometry.topEdgeRenderMargin)
+        .overlay(alignment: .top) {
+            if vm.geometry.topEdgeRenderMargin > 0 {
+                Rectangle()
+                    .fill(.black)
+                    .frame(width: renderedNotchWidth,
+                           height: vm.geometry.topEdgeRenderMargin)
+                    .allowsHitTesting(false)
+            }
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea()
     }
 
-    /// Rounding where the closed shape meets the bezel — but only once the
-    /// wings are out.
-    ///
-    /// Idle, the shape's top corners sit exactly on the hardware cutout, which
-    /// hides them; a flare there is what put visible ears on the notch before.
-    /// Extended, those corners land on real pixels either side of the cutout,
-    /// where a hard 90° edge against the bezel is obvious.
-    /// Rounding where the closed shape meets the bezel — but only once the
-    /// wings are out. Idle, the shape's top corners sit exactly on the hardware
-    /// cutout, which hides them. Extended, they land on real pixels either side
-    /// of it, where a hard 90° edge against the bezel is obvious.
-    /// Square where the closed shape meets the bezel.
-    private var closedTopRadius: CGFloat { 0 }
+    /// Grow the bezel flare with the wings. At rest it is exactly zero, so the
+    /// app never paints beyond the hardware cutout; at full extension it gets
+    /// the six-point curve visible on real pixels beside the notch.
+    private var closedTopRadius: CGFloat {
+        min(6, max(0, vm.wingWidth))
+    }
+
+    private var renderedNotchWidth: CGFloat {
+        vm.state == .open ? vm.openSize.width : vm.closedSize.width
+    }
 
     private var notchShape: NotchShape {
         NotchShape(
@@ -127,11 +136,6 @@ struct NotchRootView: View {
                 .opacity(settings.showBorderGlow && vm.state == .open ? 1 : 0)
                 .allowsHitTesting(false)
         }
-        .overlay(
-            // Seal the seam against the physical notch.
-            Rectangle().fill(.black).frame(height: 1),
-            alignment: .top
-        )
         .contentShape(notchShape)
         .onHover { hovering in
             switch vm.state {

@@ -27,6 +27,7 @@ final class NotchController: NSObject {
     private var settingsCancellable: AnyCancellable?
     private var stateCancellable: AnyCancellable?
     private var resizeCancellable: AnyCancellable?
+    private var wingWidthCancellable: AnyCancellable?
     private var lastGestureAt = Date.distantPast
 
     /// Margin around the open content so shadows aren't clipped.
@@ -129,6 +130,21 @@ final class NotchController: NSObject {
                 }
             }
 
+        // Media wings fit inside the normal closed window reserve, but the
+        // wider timer wing can exceed it. Follow the settled wing width so the
+        // curved outer edge is never clipped by the NSWindow itself.
+        wingWidthCancellable = viewModel.$wingWidth
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                // @Published emits in willSet; read `closedSize` next turn.
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.viewModel.state == .closed else { return }
+                    self.applyFrame(for: .closed)
+                }
+            }
+
         gestureMonitor = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
             MainActor.assumeIsolated { self?.handleScrollGesture(event) }
         }
@@ -201,6 +217,7 @@ final class NotchController: NSObject {
     private func applyFrame(for state: NotchState? = nil) {
         let geometry = viewModel.geometry
         let openSize = viewModel.openSize
+        let topMargin = geometry.topEdgeRenderMargin
         lastAppliedOpenSize = openSize
         let isOpen = (state ?? viewModel.state) == .open
         // Wide enough for the HUD pill ("Brightness" + bar) and the media peek.
@@ -208,7 +225,7 @@ final class NotchController: NSObject {
         // Tall enough for the media quick peek (artwork + two text lines +
         // padding) plus the 6pt gap NotchRootView puts above the strip.
         let closedActivityHeight: CGFloat = 48
-        let size = CGSize(
+        let visibleSize = CGSize(
             width: isOpen
                 ? max(openSize.width, viewModel.closedSize.width) + framePadding * 2
                 : max(viewModel.closedSize.width + 48, closedActivityWidth),
@@ -216,9 +233,12 @@ final class NotchController: NSObject {
                 ? openSize.height + framePadding
                 : viewModel.closedSize.height + closedActivityHeight
         )
+        let size = CGSize(width: visibleSize.width, height: visibleSize.height + topMargin)
         let frame = CGRect(
             x: geometry.screenFrame.midX - size.width / 2,
-            y: geometry.screenFrame.maxY - size.height,
+            // Extend the container above the display while leaving every
+            // visible point—including the notch bottom—where it was.
+            y: geometry.screenFrame.maxY + topMargin - size.height,
             width: size.width,
             height: size.height
         )

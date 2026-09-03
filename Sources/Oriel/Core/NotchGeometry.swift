@@ -8,6 +8,11 @@ struct NotchGeometry: Equatable {
     /// Whether the screen has a real hardware notch.
     var hasHardwareNotch: Bool
 
+    /// Offscreen room above a physical display for the antialiased top edge.
+    /// The visible notch still begins exactly at `screenFrame.maxY`; this only
+    /// prevents the window boundary from flattening the first curved pixels.
+    var topEdgeRenderMargin: CGFloat { hasHardwareNotch ? 4 : 0 }
+
     /// Frame of the notch in screen coordinates (origin bottom-left, AppKit style).
     var notchFrame: CGRect {
         CGRect(
