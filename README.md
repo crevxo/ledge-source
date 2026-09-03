@@ -1,6 +1,6 @@
-# Lunette
+# Ledge
 
-Lunette turns the top edge of a Mac display into a compact control panel. It is a
+Ledge turns the top edge of a Mac display into a compact control panel. It is a
 standalone app with its own bundle, settings, storage, and permissions.
 
 ## What ships
@@ -30,12 +30,12 @@ standalone app with its own bundle, settings, storage, and permissions.
 ## File safety
 
 A normal shelf drop copies the file into
-`~/Library/Application Support/Lunette/ShelfStorage`. The original stays where it
-is. Holding Option requests a move: Lunette verifies the private copy first, then
+`~/Library/Application Support/Ledge/ShelfStorage`. The original stays where it
+is. Holding Option requests a move: Ledge verifies the private copy first, then
 removes the source. If that removal fails, the shelf reports that it copied the
 file and kept the original.
 
-Removing a shelf item deletes only Lunette's private shelf copy. Calendar,
+Removing a shelf item deletes only Ledge's private shelf copy. Calendar,
 camera, reminders, location, and system-audio permissions are requested only
 when their corresponding features are used. Bluetooth and folder monitoring stay
 off until enabled. HUD replacement is off by default because it needs
@@ -48,10 +48,10 @@ swift build
 ./scripts/build-app.sh
 ```
 
-The app bundle is written to `dist/Lunette.app`.
+The app bundle is written to `dist/Ledge.app`.
 
 ## Credits
 
-Lunette began from the MIT-licensed Atoll clean-room implementation. The original
+Ledge began from the MIT-licensed Atoll clean-room implementation. The original
 copyright and license are preserved in `LICENSE`. The media layer uses the
 MIT-licensed `mediaremote-adapter` package.

@@ -2,18 +2,18 @@
 import PackageDescription
 
 let package = Package(
-    name: "Lunette",
+    name: "Ledge",
     platforms: [.macOS(.v14)],
     dependencies: [
         .package(url: "https://github.com/ejbills/mediaremote-adapter.git", branch: "master")
     ],
     targets: [
         .executableTarget(
-            name: "Lunette",
+            name: "Ledge",
             dependencies: [
                 .product(name: "MediaRemoteAdapter", package: "mediaremote-adapter")
             ],
-            path: "Sources/Oriel",
+            path: "Sources/Ledge",
             exclude: [
                 "Features/CalendarWidget/INTEGRATION.md",
                 "Features/HUD/INTEGRATION.md",
@@ -33,6 +33,6 @@ let package = Package(
                 .swiftLanguageMode(.v5)
             ]
         ),
-        .testTarget(name: "LunetteTests", dependencies: ["Lunette"])
+        .testTarget(name: "LedgeTests", dependencies: ["Ledge"])
     ]
 )

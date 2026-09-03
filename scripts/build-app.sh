@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds Lunette.app into dist/ from the SPM executable target.
+# Builds Ledge.app into dist/ from the SPM executable target.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -7,11 +7,11 @@ CONFIG="${1:-release}"
 swift build -c "$CONFIG"
 
 BUILD=".build/$CONFIG"
-APP="dist/Lunette.app"
+APP="dist/Ledge.app"
 
 rm -rf dist
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
-cp "$BUILD/Lunette" "$APP/Contents/MacOS/Lunette"
+cp "$BUILD/Ledge" "$APP/Contents/MacOS/Ledge"
 cp Resources/Info.plist "$APP/Contents/"
 
 # SPM resource bundles must sit in Contents/Resources for Bundle.module to resolve.
@@ -31,7 +31,7 @@ for fw in "$BUILD"/*.framework; do
 done
 shopt -u nullglob
 /usr/bin/install_name_tool -add_rpath "@executable_path/../Frameworks" \
-  "$APP/Contents/MacOS/Lunette" 2>/dev/null || true
+  "$APP/Contents/MacOS/Ledge" 2>/dev/null || true
 
 if [ -f Resources/AppIcon.icns ]; then
   cp Resources/AppIcon.icns "$APP/Contents/Resources/"
@@ -42,7 +42,7 @@ fi
 # every rebuild — so macOS treats each build as a brand-new app and drops its
 # Accessibility grant (needed for the media-key event tap). Signing with a stable
 # self-signed certificate instead makes the requirement
-# `identifier com.santiago.lunette and certificate leaf = <cert>`, which survives
+# `identifier com.santiago.ledge and certificate leaf = <cert>`, which survives
 # rebuilds. Falls back to ad-hoc so the script still works without the cert.
 IDENTITY="${LOCAL_SIGN_IDENTITY:-}"
 if [ -z "$IDENTITY" ]; then
@@ -61,6 +61,6 @@ for dylib in "$APP/Contents/Frameworks"/*.dylib; do
   codesign --force --sign "$IDENTITY" "$dylib"
 done
 shopt -u nullglob
-codesign --force --sign "$IDENTITY" --entitlements Resources/Lunette.entitlements "$APP"
+codesign --force --sign "$IDENTITY" --entitlements Resources/Ledge.entitlements "$APP"
 codesign --verify --strict "$APP"
 echo "Built $APP (signed: $IDENTITY)"

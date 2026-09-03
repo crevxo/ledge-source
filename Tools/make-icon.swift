@@ -1,6 +1,6 @@
 import AppKit
 
-let output = CommandLine.arguments.dropFirst().first ?? "Resources/Lunette.iconset"
+let output = CommandLine.arguments.dropFirst().first ?? "Resources/Ledge.iconset"
 let fm = FileManager.default
 try? fm.removeItem(atPath: output)
 try fm.createDirectory(atPath: output, withIntermediateDirectories: true)
@@ -33,7 +33,7 @@ func draw(_ pixels: Int) throws -> Data {
     NSColor(calibratedWhite: 0.055, alpha: 1).setFill()
     tile.fill()
 
-    // An lunette window reduced to three structural shapes: frame, opening, sill.
+    // An ledge window reduced to three structural shapes: frame, opening, sill.
     let frame = NSBezierPath(roundedRect: NSRect(x: 246*scale, y: 244*scale, width: 532*scale, height: 570*scale),
                              xRadius: 176*scale, yRadius: 176*scale)
     NSColor(calibratedRed: 0.92, green: 0.87, blue: 0.76, alpha: 1).setFill()

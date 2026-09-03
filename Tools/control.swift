@@ -6,7 +6,7 @@ guard let command = CommandLine.arguments.dropFirst().first else {
 }
 
 DistributedNotificationCenter.default().postNotificationName(
-    Notification.Name("com.santiago.lunette.debug"),
+    Notification.Name("com.santiago.ledge.debug"),
     object: command,
     userInfo: nil,
     deliverImmediately: true

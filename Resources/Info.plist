@@ -5,47 +5,47 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Lunette</string>
+	<string>Ledge</string>
 	<key>CFBundleExecutable</key>
-	<string>Lunette</string>
+	<string>Ledge</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.santiago.lunette</string>
+	<string>com.santiago.ledge</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Lunette</string>
+	<string>Ledge</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.2</string>
+	<string>1.1</string>
 	<key>CFBundleVersion</key>
-	<string>3</string>
+	<string>4</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.6</string>
 	<key>LSUIElement</key>
 	<true/>
-	<key>LunetteGitHubOwner</key>
+	<key>LedgeGitHubOwner</key>
 	<string>crevxo</string>
-	<key>LunetteGitHubRepository</key>
-	<string>lunette</string>
+	<key>LedgeGitHubRepository</key>
+	<string>ledge</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Lunette controls Music and Spotify playback.</string>
+	<string>Ledge controls Music and Spotify playback.</string>
 	<key>NSAudioCaptureUsageDescription</key>
-	<string>Lunette analyzes outgoing audio only while its real-time music waveform is visible. Audio is never stored.</string>
+	<string>Ledge analyzes outgoing audio only while its real-time music waveform is visible. Audio is never stored.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Lunette shows a notch notification when Bluetooth devices connect or disconnect.</string>
+	<string>Ledge shows a notch notification when Bluetooth devices connect or disconnect.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Lunette shows your upcoming events in the notch.</string>
+	<string>Ledge shows your upcoming events in the notch.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Lunette uses the camera for the notch mirror.</string>
+	<string>Ledge uses the camera for the notch mirror.</string>
 	<key>NSCameraUseContinuityCameraDeviceType</key>
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSLocationUsageDescription</key>
-	<string>Lunette uses an approximate location only when you enable its optional weather tool.</string>
+	<string>Ledge uses an approximate location only when you enable its optional weather tool.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
-	<string>Lunette shows and completes Apple Reminders only in its optional Reminders tool.</string>
+	<string>Ledge shows and completes Apple Reminders only in its optional Reminders tool.</string>
 	<key>NSSupportsAutomaticTermination</key>
 	<false/>
 	<key>NSSupportsSuddenTermination</key>
