@@ -376,10 +376,10 @@ final class MusicManager: ObservableObject {
         let identity = state.trackIdentity
         guard artworkBackfillIdentity != identity else { return }
         artworkBackfillIdentity = identity
-        let bundleID = state.bundleIdentifier
+        let snapshot = state
 
         Task { @MainActor [weak self] in
-            guard let image = await MediaArtworkBackfill.artwork(forBundleIdentifier: bundleID) else { return }
+            guard let image = await MediaArtworkBackfill.artwork(for: snapshot) else { return }
             guard let self, self.playback?.trackIdentity == identity,
                   self.playback?.artworkImage == nil else { return }
             self.playback?.artworkImage = image
