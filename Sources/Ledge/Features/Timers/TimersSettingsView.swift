@@ -7,32 +7,36 @@ import UserNotifications
 struct TimersSettingsView: View {
     @ObservedObject private var manager = TimerManager.shared
 
-    var body: some View {
-        Form {
-            Section("Completion") {
-                HStack {
-                    Picker("Sound", selection: $manager.completionSoundName) {
-                        ForEach(TimerManager.completionSoundOptions, id: \.self) { name in
-                            Text(name).tag(name)
-                        }
+    /// Exposed separately so a combined pane can host these sections
+    /// inside its own Form. Nested Forms render badly.
+    @ViewBuilder var sections: some View {
+        Section("Completion") {
+            HStack {
+                Picker("Sound", selection: $manager.completionSoundName) {
+                    ForEach(TimerManager.completionSoundOptions, id: \.self) { name in
+                        Text(name).tag(name)
                     }
-                    Button {
-                        manager.previewSound(named: manager.completionSoundName)
-                    } label: {
-                        Image(systemName: "speaker.wave.2.fill")
-                    }
-                    .buttonStyle(.borderless)
-                    .disabled(manager.completionSoundName == "None")
-                    .help("Preview the selected sound")
                 }
-                Toggle("Open the notch when a timer completes", isOn: $manager.autoOpenOnComplete)
+                Button {
+                    manager.previewSound(named: manager.completionSoundName)
+                } label: {
+                    Image(systemName: "speaker.wave.2.fill")
+                }
+                .buttonStyle(.borderless)
+                .disabled(manager.completionSoundName == "None")
+                .help("Preview the selected sound")
             }
-
-            Section("Notifications") {
-                notificationRow
-            }
+            Toggle("Open the notch when a timer completes", isOn: $manager.autoOpenOnComplete)
         }
-        .formStyle(.grouped)
+
+        Section("Notifications") {
+            notificationRow
+        }
+    }
+
+    var body: some View {
+        Form { sections }
+            .formStyle(.grouped)
         .task { await manager.refreshNotificationStatus() }
     }
 

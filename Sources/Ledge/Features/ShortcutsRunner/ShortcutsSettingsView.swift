@@ -6,12 +6,16 @@ struct ShortcutsSettingsView: View {
     @ObservedObject private var manager = ShortcutsManager.shared
     @State private var filterText = ""
 
+    /// Exposed separately so a combined pane can host these sections
+    /// inside its own Form. Nested Forms render badly.
+    @ViewBuilder var sections: some View {
+        statusSection
+        listSection
+    }
+
     var body: some View {
-        Form {
-            statusSection
-            listSection
-        }
-        .formStyle(.grouped)
+        Form { sections }
+            .formStyle(.grouped)
         .onAppear { manager.refreshOnAppear() }
     }
 

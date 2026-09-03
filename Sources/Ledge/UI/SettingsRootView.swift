@@ -7,6 +7,9 @@ struct SettingsRootView: View {
     /// One flat, grouped list. Every screen is one click from here; three of
     /// these used to sit behind a second row of segmented tabs inside another
     /// pane, which is what made anything specific hard to find.
+    /// Eight panes, grouped. Six of the previous fifteen held one or two
+    /// controls each, so reaching a single toggle meant scanning a long list —
+    /// those are now sections inside the pane they belong to.
     enum Pane: String, CaseIterable, Identifiable {
         case general = "General"
         case appearance = "Appearance"
@@ -15,34 +18,24 @@ struct SettingsRootView: View {
         case media = "Media"
         case calendar = "Calendar"
         case activities = "Activities"
+
+        case tools = "Tools"
         case shelf = "Shelf"
-
-        case timers = "Timers"
-        case notes = "Notes"
-        case todos = "To-dos"
-        case shortcuts = "Shortcuts"
-        case mirror = "Mirror"
-        case utilities = "Utilities"
-
-        case hud = "Volume & Brightness"
-        case systemEvents = "Battery & Bluetooth"
 
         var id: String { rawValue }
 
         enum Group: String, CaseIterable, Identifiable {
             case notch = "Notch"
             case content = "Content"
-            case tools = "Tools"
-            case system = "System"
+            case features = "Features"
             var id: String { rawValue }
         }
 
         var group: Group {
             switch self {
             case .general, .appearance, .layout: return .notch
-            case .media, .calendar, .activities, .shelf: return .content
-            case .timers, .notes, .todos, .shortcuts, .mirror, .utilities: return .tools
-            case .hud, .systemEvents: return .system
+            case .media, .calendar, .activities: return .content
+            case .tools, .shelf: return .features
             }
         }
 
@@ -58,15 +51,8 @@ struct SettingsRootView: View {
             case .media: return "play.circle"
             case .calendar: return "calendar"
             case .activities: return "bolt.badge.clock"
+            case .tools: return "wrench.and.screwdriver"
             case .shelf: return "tray.full"
-            case .timers: return "timer"
-            case .notes: return "note.text"
-            case .todos: return "checklist"
-            case .shortcuts: return "app.connected.to.app.below.fill"
-            case .mirror: return "web.camera"
-            case .utilities: return "switch.2"
-            case .hud: return "speaker.wave.2"
-            case .systemEvents: return "battery.100"
             }
         }
     }
@@ -102,16 +88,9 @@ struct SettingsRootView: View {
         case .layout: LayoutSettingsView()
         case .media: MediaSettingsView()
         case .calendar: CalendarSettingsView()
-        case .activities: LiveActivitySettingsView()
+        case .activities: ActivitiesSettingsView()
+        case .tools: ToolsSettingsView()
         case .shelf: ShelfSettingsView()
-        case .timers: TimersSettingsView()
-        case .notes: NotesSettingsView()
-        case .todos: TodosSettingsView()
-        case .shortcuts: ShortcutsSettingsView()
-        case .mirror: MirrorSettingsView()
-        case .utilities: UtilitiesSettingsView()
-        case .hud: HUDSettingsView()
-        case .systemEvents: SystemEventsSettingsView()
         }
     }
 }
@@ -412,37 +391,83 @@ struct LayoutSettingsView: View {
     }
 }
 
+
+/// Live activities, plus the two system surfaces that also appear in the notch.
+struct ActivitiesSettingsView: View {
+    var body: some View {
+        Form {
+            LiveActivitySettingsView().sections
+            HUDSettingsView().sections
+            SystemEventsSettingsView().sections
+        }
+        .formStyle(.grouped)
+    }
+}
+
+/// Every tool's settings on one page. Each was previously its own sidebar entry
+/// holding one or two controls.
+struct ToolsSettingsView: View {
+    var body: some View {
+        Form {
+            TimersSettingsView().sections
+            NotesSettingsView().sections
+            TodosSettingsView().sections
+            ShortcutsSettingsView().sections
+            MirrorSettingsView().sections
+            UtilitiesSettingsView().sections
+        }
+        .formStyle(.grouped)
+    }
+}
+
 struct LiveActivitySettingsView: View {
     @EnvironmentObject var settings: SettingsStore
 
-    var body: some View {
-        Form {
-            Section("Brief notch activity") {
-                Toggle("Show activity banners", isOn: $settings.liveActivitiesEnabled)
-                Toggle("Now playing when the track changes", isOn: $settings.mediaLiveActivity)
-                    .disabled(!settings.liveActivitiesEnabled)
-                Toggle("Wrap around the notch", isOn: $settings.wrapAroundNotch)
-                    .disabled(!settings.liveActivitiesEnabled || !settings.mediaLiveActivity)
-                Text("Artwork and waveform flank the cutout while a track plays, the way the Dynamic Island does.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Toggle("Live audio levels in the wing", isOn: $settings.wingLiveAudioLevels)
-                    .disabled(!settings.liveActivitiesEnabled || !settings.mediaLiveActivity || !settings.wrapAroundNotch)
-                Text("Reads real system audio for as long as a track plays, so macOS shows the recording indicator the whole time. The animated waveform costs nothing.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Toggle("Keep a pill below the notch while music plays", isOn: $settings.persistentMediaActivity)
-                    .disabled(!settings.liveActivitiesEnabled || !settings.mediaLiveActivity || settings.wrapAroundNotch)
-                Toggle("Battery & charging", isOn: $settings.batteryLiveActivity)
-                    .disabled(!settings.liveActivitiesEnabled)
-                Toggle("Running countdown", isOn: $settings.timerLiveActivity)
-                    .disabled(!settings.liveActivitiesEnabled)
-                    .disabled(!settings.liveActivitiesEnabled)
-                Text("Banners appear below the notch briefly and never occupy menu-bar space.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+    @ViewBuilder var sections: some View {
+        Section("Now playing") {
+            // One picker instead of two toggles where the second was disabled
+            // by the first. "Wings" and "pill" were never both possible.
+            Picker("While a track plays", selection: nowPlayingStyle) {
+                Text("Wings around the notch").tag(NowPlayingStyle.wings)
+                Text("Pill below the notch").tag(NowPlayingStyle.pill)
+                Text("Nothing").tag(NowPlayingStyle.none)
             }
+            .disabled(!settings.liveActivitiesEnabled)
+            Toggle("Announce track changes", isOn: $settings.mediaLiveActivity)
+                .disabled(!settings.liveActivitiesEnabled)
         }
-        .formStyle(.grouped)
+
+        Section("Other activity") {
+            Toggle("Show activity banners", isOn: $settings.liveActivitiesEnabled)
+            Toggle("Battery & charging", isOn: $settings.batteryLiveActivity)
+                .disabled(!settings.liveActivitiesEnabled)
+            Toggle("Running countdown", isOn: $settings.timerLiveActivity)
+                .disabled(!settings.liveActivitiesEnabled)
+            Text("Banners appear below the notch briefly and never occupy menu-bar space.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    enum NowPlayingStyle: Hashable { case wings, pill, none }
+
+    /// Collapses `wrapAroundNotch` and `persistentMediaActivity`, which were
+    /// mutually exclusive in practice, into one choice.
+    private var nowPlayingStyle: Binding<NowPlayingStyle> {
+        Binding(
+            get: {
+                if settings.wrapAroundNotch { return .wings }
+                return settings.persistentMediaActivity ? .pill : .none
+            },
+            set: { style in
+                settings.wrapAroundNotch = style == .wings
+                settings.persistentMediaActivity = style == .pill
+            }
+        )
+    }
+
+    var body: some View {
+        Form { sections }
+            .formStyle(.grouped)
     }
 }

@@ -469,9 +469,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controllers.forEach { $0.viewModel.closeImmediately() }
         if settingsWindow == nil {
             let window = NSWindow(
-                // Roomier: the sidebar is now a full grouped list, and every row should
-                // be visible without scrolling it.
-                contentRect: NSRect(x: 0, y: 0, width: 720, height: 560),
+                contentRect: NSRect(x: 0, y: 0, width: 700, height: 540),
                 styleMask: [.titled, .closable, .miniaturizable],
                 backing: .buffered,
                 defer: false

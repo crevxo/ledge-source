@@ -6,6 +6,23 @@ struct MediaSettingsView: View {
     @ObservedObject private var manager = MusicManager.shared
     @AppStorage("media.lyricsEnabled") private var lyricsEnabled = false
     @AppStorage("media.realAudioWaveform") private var realAudioWaveform = false
+    @AppStorage("liveActivities.wingLiveLevels") private var wingLiveLevels = false
+
+    enum WaveformStyle: Hashable { case off, animated, live }
+
+    private var waveformStyle: Binding<WaveformStyle> {
+        Binding(
+            get: {
+                guard manager.showVisualizer else { return .off }
+                return realAudioWaveform ? .live : .animated
+            },
+            set: { style in
+                manager.showVisualizer = style != .off
+                realAudioWaveform = style == .live
+                if style != .live { wingLiveLevels = false }
+            }
+        )
+    }
 
     var body: some View {
         Form {
@@ -22,11 +39,18 @@ struct MediaSettingsView: View {
                 }
                 .disabled(!manager.mediaEnabled)
 
-                Toggle("Animated waveform", isOn: $manager.showVisualizer)
-                    .disabled(!manager.mediaEnabled)
-                Toggle("Use live system-audio levels", isOn: $realAudioWaveform)
-                    .disabled(!manager.mediaEnabled || !manager.showVisualizer)
-                Text("Live levels are optional because macOS requires Recording permission. The normal waveform never requests it.")
+                // One picker instead of two dependent toggles, and the wing's
+                // copy of the same choice now lives here beside it rather than
+                // in a separate pane.
+                Picker("Waveform", selection: waveformStyle) {
+                    Text("Off").tag(WaveformStyle.off)
+                    Text("Animated").tag(WaveformStyle.animated)
+                    Text("Live audio levels").tag(WaveformStyle.live)
+                }
+                .disabled(!manager.mediaEnabled)
+                Toggle("Live levels in the notch wings too", isOn: $wingLiveLevels)
+                    .disabled(!manager.mediaEnabled || !realAudioWaveform)
+                Text("Live levels need macOS Recording permission, and the wings hold that open for as long as a track plays. The animated waveform never asks and costs nothing.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Toggle("Synced lyrics", isOn: $lyricsEnabled)

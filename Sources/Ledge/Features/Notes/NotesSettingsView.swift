@@ -8,32 +8,36 @@ struct NotesSettingsView: View {
     @AppStorage("notes.fontSize") private var fontSize = 13.0
     @AppStorage("notes.sortOrder") private var sortOrderRaw = NotesSortOrder.recentlyEdited.rawValue
 
-    var body: some View {
-        Form {
-            Section("Editor") {
-                HStack {
-                    Text("Font size")
-                    Slider(value: $fontSize, in: 11...18, step: 1)
-                    Text("\(Int(fontSize)) pt")
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .frame(width: 42, alignment: .trailing)
-                }
+    /// Exposed separately so a combined pane can host these sections
+    /// inside its own Form. Nested Forms render badly.
+    @ViewBuilder var sections: some View {
+        Section("Editor") {
+            HStack {
+                Text("Font size")
+                Slider(value: $fontSize, in: 11...18, step: 1)
+                Text("\(Int(fontSize)) pt")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(width: 42, alignment: .trailing)
             }
-            Section("Note list") {
-                Picker("Sort notes by", selection: $sortOrderRaw) {
-                    ForEach(NotesSortOrder.allCases) { order in
-                        Text(order.label).tag(order.rawValue)
-                    }
-                }
-            }
-            Section("Storage") {
-                LabeledContent("Notes", value: "\(store.notes.count)")
-                Button("Reveal Notes File in Finder") {
-                    store.revealInFinder()
+        }
+        Section("Note list") {
+            Picker("Sort notes by", selection: $sortOrderRaw) {
+                ForEach(NotesSortOrder.allCases) { order in
+                    Text(order.label).tag(order.rawValue)
                 }
             }
         }
-        .formStyle(.grouped)
+        Section("Storage") {
+            LabeledContent("Notes", value: "\(store.notes.count)")
+            Button("Reveal Notes File in Finder") {
+                store.revealInFinder()
+            }
+        }
+    }
+
+    var body: some View {
+        Form { sections }
+            .formStyle(.grouped)
     }
 }

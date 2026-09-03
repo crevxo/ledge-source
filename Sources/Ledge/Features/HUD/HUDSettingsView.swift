@@ -8,50 +8,54 @@ struct HUDSettingsView: View {
     @ObservedObject private var brightnessManager = HUDBrightnessManager.shared
     @AppStorage(SneakPeekCoordinator.showOnExternalChangeKey) private var showOnExternalChange = true
 
-    var body: some View {
-        Form {
-            Section {
-                Toggle("Replace system HUD", isOn: replaceSystemHUDBinding)
-                Text("Volume, brightness and mute changes appear inside the notch instead of the system bezel. Media keys are intercepted while this is on; turning it off restores the standard macOS HUD immediately.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                if settings.replaceSystemHUD {
-                    accessibilityStatusRow
-                    if interceptor.axStatus && interceptor.tapCreationFailed {
-                        statusRow(
-                            symbol: "exclamationmark.triangle.fill",
-                            color: .orange,
-                            text: "Could not install the media-key event tap. Try toggling the setting off and on, or relaunch Ledge."
-                        )
-                    }
-                }
-            } header: {
-                Text("System HUD")
-            }
-
-            Section {
-                Toggle("Show HUD when volume changes externally", isOn: $showOnExternalChange)
-                Text("Also shows the notch HUD when volume or mute is changed by another app, AirPods, an external keyboard, or the menu-bar slider.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-            } header: {
-                Text("External changes")
-            }
-
-            if !brightnessManager.isAvailable {
-                Section {
+    /// Exposed separately so a combined pane can host these sections
+    /// inside its own Form. Nested Forms render badly.
+    @ViewBuilder var sections: some View {
+        Section {
+            Toggle("Replace system HUD", isOn: replaceSystemHUDBinding)
+            Text("Volume, brightness and mute changes appear inside the notch instead of the system bezel. Media keys are intercepted while this is on; turning it off restores the standard macOS HUD immediately.")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+            if settings.replaceSystemHUD {
+                accessibilityStatusRow
+                if interceptor.axStatus && interceptor.tapCreationFailed {
                     statusRow(
-                        symbol: "sun.max.trianglebadge.exclamationmark",
-                        color: .secondary,
-                        text: "Display brightness control is unavailable on this Mac; brightness keys are passed through to the system."
+                        symbol: "exclamationmark.triangle.fill",
+                        color: .orange,
+                        text: "Could not install the media-key event tap. Try toggling the setting off and on, or relaunch Ledge."
                     )
                 }
             }
+        } header: {
+            Text("System HUD")
         }
-        .formStyle(.grouped)
+
+        Section {
+            Toggle("Show HUD when volume changes externally", isOn: $showOnExternalChange)
+            Text("Also shows the notch HUD when volume or mute is changed by another app, AirPods, an external keyboard, or the menu-bar slider.")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+        } header: {
+            Text("External changes")
+        }
+
+        if !brightnessManager.isAvailable {
+            Section {
+                statusRow(
+                    symbol: "sun.max.trianglebadge.exclamationmark",
+                    color: .secondary,
+                    text: "Display brightness control is unavailable on this Mac; brightness keys are passed through to the system."
+                )
+            }
+        }
+    }
+
+    var body: some View {
+        Form { sections }
+            .formStyle(.grouped)
         .onAppear {
             interceptor.refreshPermissionStatus()
-        }
+    }
     }
 
     // MARK: - Bindings
