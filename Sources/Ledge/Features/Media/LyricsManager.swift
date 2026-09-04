@@ -71,7 +71,7 @@ final class LyricsManager: ObservableObject {
             guard let url = components.url else { throw LyricsError.invalidRequest }
             var request = URLRequest(url: url)
             request.timeoutInterval = 8
-            request.setValue("Ledge/1.1.3 (local macOS lyrics client)", forHTTPHeaderField: "User-Agent")
+            request.setValue(AppMetadata.userAgent, forHTTPHeaderField: "User-Agent")
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse else { throw LyricsError.invalidResponse }
             if http.statusCode == 404 { throw LyricsError.notFound }

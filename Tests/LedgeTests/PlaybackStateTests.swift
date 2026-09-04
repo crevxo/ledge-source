@@ -4,6 +4,11 @@ import XCTest
 /// Cases taken from a real Spotify session captured in Ledge-media.log,
 /// where every pause/unpause emitted a contradictory transitional payload.
 final class PlaybackStateTests: XCTestCase {
+    private let current = MediaPlaybackState(
+        title: "Current", artist: "Artist", album: "Album",
+        bundleIdentifier: "com.spotify.client", isPlaying: true, elapsed: 40
+    )
+
     func testGenuinePauseReportsZeroRate() {
         // 15:37:17 — the real pause.
         XCTAssertFalse(MediaPlaybackState.resolvedIsPlaying(flag: false, rate: 0.0))
@@ -27,5 +32,44 @@ final class PlaybackStateTests: XCTestCase {
 
     func testNegativeOrReverseRateDoesNotForcePlaying() {
         XCTAssertFalse(MediaPlaybackState.resolvedIsPlaying(flag: false, rate: -1.0))
+    }
+
+    func testConfirmedSpotifyTrackBypassesQueueProtection() {
+        let candidate = MediaPlaybackState(
+            title: "Next", artist: "Artist", album: "Album",
+            bundleIdentifier: "com.spotify.client", isPlaying: true, elapsed: 0
+        )
+        XCTAssertFalse(MusicManager.shouldHoldUnconfirmedSpotifyTrack(
+            candidate,
+            current: current,
+            confirmedIdentity: candidate.trackIdentity,
+            confirmedAt: Date()
+        ))
+    }
+
+    func testUnconfirmedSpotifyZeroPositionStillProtectsAgainstDJQueueBursts() {
+        let candidate = MediaPlaybackState(
+            title: "Queued", artist: "Artist", album: "Album",
+            bundleIdentifier: "com.spotify.client", isPlaying: true, elapsed: 0
+        )
+        XCTAssertTrue(MusicManager.shouldHoldUnconfirmedSpotifyTrack(
+            candidate,
+            current: current,
+            confirmedIdentity: nil,
+            confirmedAt: .distantPast
+        ))
+    }
+
+    func testAppleMusicTrackIsNeverDelayedBySpotifyQueueProtection() {
+        let candidate = MediaPlaybackState(
+            title: "Next", artist: "Artist", album: "Album",
+            bundleIdentifier: "com.apple.Music", isPlaying: true, elapsed: 0
+        )
+        XCTAssertFalse(MusicManager.shouldHoldUnconfirmedSpotifyTrack(
+            candidate,
+            current: current,
+            confirmedIdentity: nil,
+            confirmedAt: .distantPast
+        ))
     }
 }

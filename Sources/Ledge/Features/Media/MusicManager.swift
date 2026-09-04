@@ -80,6 +80,13 @@ final class MusicManager: ObservableObject {
     @AppStorage("media.showVisualizer") var showVisualizer = true {
         willSet { objectWillChange.send() }
     }
+    @AppStorage("media.remoteArtwork") var remoteArtworkEnabled = false {
+        willSet { objectWillChange.send() }
+        didSet {
+            guard oldValue != remoteArtworkEnabled else { return }
+            remoteArtworkSettingDidChange()
+        }
+    }
 
     var sourceFilter: MediaSourceFilter {
         get { MediaSourceFilter(rawValue: restrictToRaw) ?? .any }
@@ -101,7 +108,12 @@ final class MusicManager: ObservableObject {
     /// Track we have already asked the player about, so a track with genuinely
     /// no artwork is not re-queried on every update.
     private var artworkBackfillIdentity: String?
+    private var artworkBackfillTask: Task<Void, Never>?
     private var queuedTrackTask: Task<Void, Never>?
+    private var queuedTrackCandidate: MediaPlaybackState?
+    private var spotifyPlaybackObserver: NSObjectProtocol?
+    private var confirmedSpotifyIdentity: String?
+    private var confirmedSpotifyAt = Date.distantPast
     /// Player says it is playing, but the position is not advancing.
     @Published private(set) var isStalled = false
     private var iconCacheBundleID: String?
@@ -121,6 +133,13 @@ final class MusicManager: ObservableObject {
         scriptController.onPermissionDenied = { [weak self] in
             self?.automationPermissionDenied = true
         }
+        spotifyPlaybackObserver = DistributedNotificationCenter.default().addObserver(
+            forName: MediaScriptPlayerController.PlayerApp.spotify.playbackNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            MainActor.assumeIsolated { self?.spotifyPlaybackDidChange(notification) }
+        }
     }
 
     // MARK: Lifecycle (call `start()` once at app launch)
@@ -136,8 +155,10 @@ final class MusicManager: ObservableObject {
     func stop() {
         fallbackProbeTask?.cancel()
         pendingPlaybackClearTask?.cancel()
-        queuedTrackTask?.cancel()
-        queuedTrackTask = nil
+        cancelQueuedTrack()
+        artworkBackfillTask?.cancel()
+        artworkBackfillTask = nil
+        artworkBackfillIdentity = nil
         isStalled = false
         transport.stop()
         scriptController.stop()
@@ -261,7 +282,12 @@ final class MusicManager: ObservableObject {
            candidate.hasContent,
            let current = playback,
            candidate.trackIdentity != current.trackIdentity,
-           candidate.elapsed < Self.queueHoldPositionThreshold {
+           Self.shouldHoldUnconfirmedSpotifyTrack(
+               candidate,
+               current: current,
+               confirmedIdentity: confirmedSpotifyIdentity,
+               confirmedAt: confirmedSpotifyAt
+           ) {
             holdQueuedTrack(candidate)
             return
         }
@@ -318,17 +344,19 @@ final class MusicManager: ObservableObject {
     /// A player that buffers keeps reporting `isPlaying`, so the only evidence
     /// of a stall is that its reported position stops advancing with the clock.
     /// A payload past this position is genuinely playing, not a queue preview.
-    private static let queueHoldPositionThreshold: TimeInterval = 0.75
+    nonisolated private static let queueHoldPositionThreshold: TimeInterval = 0.75
     /// Long enough to outlast a DJ queue burst, short enough that a real track
     /// change is not visibly late.
     private static let queueHoldDuration: Duration = .milliseconds(1400)
 
     private func holdQueuedTrack(_ candidate: MediaPlaybackState) {
         queuedTrackTask?.cancel()
+        queuedTrackCandidate = candidate
         queuedTrackTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: Self.queueHoldDuration)
             guard let self, !Task.isCancelled else { return }
             self.queuedTrackTask = nil
+            self.queuedTrackCandidate = nil
             self.ingest(candidate, fromFallback: false, bypassQueueHold: true)
         }
     }
@@ -336,6 +364,46 @@ final class MusicManager: ObservableObject {
     private func cancelQueuedTrack() {
         queuedTrackTask?.cancel()
         queuedTrackTask = nil
+        queuedTrackCandidate = nil
+    }
+
+    /// Spotify's distributed playback notification names the track that truly
+    /// started and needs no Automation permission. It lets real changes bypass
+    /// the defensive DJ queue hold immediately.
+    private func spotifyPlaybackDidChange(_ notification: Notification) {
+        guard let info = notification.userInfo else { return }
+        func text(_ keys: [String]) -> String {
+            for key in keys {
+                if let value = info[key] as? String { return value }
+            }
+            return ""
+        }
+        let title = text(["Name", "name"])
+        let artist = text(["Artist", "artist"])
+        let album = text(["Album", "album"])
+        guard !title.isEmpty || !artist.isEmpty else { return }
+        let identity = "\(title)\u{1F}\(artist)\u{1F}\(album)"
+        confirmedSpotifyIdentity = identity
+        confirmedSpotifyAt = Date()
+
+        guard let candidate = queuedTrackCandidate,
+              candidate.trackIdentity == identity else { return }
+        cancelQueuedTrack()
+        ingest(candidate, fromFallback: false, bypassQueueHold: true)
+    }
+
+    nonisolated static func shouldHoldUnconfirmedSpotifyTrack(
+        _ candidate: MediaPlaybackState,
+        current: MediaPlaybackState,
+        confirmedIdentity: String?,
+        confirmedAt: Date,
+        now: Date = Date()
+    ) -> Bool {
+        guard candidate.bundleIdentifier == "com.spotify.client",
+              candidate.trackIdentity != current.trackIdentity,
+              candidate.elapsed < queueHoldPositionThreshold else { return false }
+        return !(confirmedIdentity == candidate.trackIdentity
+                 && now.timeIntervalSince(confirmedAt) < 3)
     }
 
     private func updateStall(previous: MediaPlaybackState?, current: MediaPlaybackState?) {
@@ -372,19 +440,60 @@ final class MusicManager: ObservableObject {
     /// MediaRemote omits artwork for some items — a local file played through
     /// Spotify arrives with full metadata and no image. Ask the player itself.
     private func backfillArtworkIfNeeded(_ state: MediaPlaybackState?) {
-        guard let state, state.hasContent, state.artworkImage == nil else { return }
+        guard let state, state.hasContent, state.artworkImage == nil else {
+            artworkBackfillTask?.cancel()
+            artworkBackfillTask = nil
+            artworkBackfillIdentity = nil
+            return
+        }
         let identity = state.trackIdentity
         guard artworkBackfillIdentity != identity else { return }
+        artworkBackfillTask?.cancel()
         artworkBackfillIdentity = identity
         let snapshot = state
 
-        Task { @MainActor [weak self] in
-            guard let image = await MediaArtworkBackfill.artwork(for: snapshot) else { return }
-            guard let self, self.playback?.trackIdentity == identity,
+        artworkBackfillTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let outcome = await MediaArtworkBackfill.artwork(
+                for: snapshot,
+                allowRemote: self.remoteArtworkEnabled
+            )
+            guard !Task.isCancelled, self.playback?.trackIdentity == identity,
                   self.playback?.artworkImage == nil else { return }
-            self.playback?.artworkImage = image
-            self.artworkTint = MediaArtworkColor.tint(for: image)
+            switch outcome {
+            case .found(let image):
+                self.applyBackfilledArtwork(image, identity: identity)
+            case .notFound:
+                break
+            case .retryableFailure:
+                // An offline or throttled lookup remains unknown. Retry while
+                // the same track is current instead of remembering a lie.
+                try? await Task.sleep(for: .seconds(20))
+                guard !Task.isCancelled, self.playback?.trackIdentity == identity,
+                      self.playback?.artworkImage == nil else { return }
+                self.artworkBackfillIdentity = nil
+                self.backfillArtworkIfNeeded(self.playback)
+            }
         }
+    }
+
+    private func applyBackfilledArtwork(_ image: NSImage, identity: String) {
+        guard var updated = playback, updated.trackIdentity == identity else { return }
+        updated.artworkImage = image
+        playback = updated
+        if var peek = quickPeekPlayback, peek.trackIdentity == identity {
+            peek.artworkImage = image
+            quickPeekPlayback = peek
+        }
+        artworkTint = MediaArtworkColor.tint(for: image)
+    }
+
+    private func remoteArtworkSettingDidChange() {
+        guard started else { return }
+        artworkBackfillTask?.cancel()
+        artworkBackfillTask = nil
+        artworkBackfillIdentity = nil
+        if remoteArtworkEnabled { backfillArtworkIfNeeded(playback) }
     }
 
     private func updateDerived(previous: MediaPlaybackState?, current: MediaPlaybackState?) {

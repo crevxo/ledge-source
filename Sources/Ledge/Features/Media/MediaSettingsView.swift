@@ -7,7 +7,6 @@ struct MediaSettingsView: View {
     @AppStorage("media.lyricsEnabled") private var lyricsEnabled = false
     @AppStorage("media.realAudioWaveform") private var realAudioWaveform = false
     @AppStorage("liveActivities.wingLiveLevels") private var wingLiveLevels = false
-    @AppStorage("media.remoteArtwork") private var remoteArtwork = false
 
     enum WaveformStyle: Hashable { case off, animated, live }
 
@@ -54,7 +53,7 @@ struct MediaSettingsView: View {
                 Text("Live levels need macOS Recording permission, and the wings hold that open for as long as a track plays. The animated waveform never asks and costs nothing.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Toggle("Look up missing artwork online", isOn: $remoteArtwork)
+                Toggle("Look up missing artwork online", isOn: $manager.remoteArtworkEnabled)
                     .disabled(!manager.mediaEnabled)
                 Text("Some tracks carry no artwork — a local file played through Spotify shows a cover in Spotify's own window but publishes none. This looks the release up by artist and album on MusicBrainz. Nothing else about your listening is sent.")
                     .font(.caption)

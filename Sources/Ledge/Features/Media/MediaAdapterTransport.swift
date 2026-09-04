@@ -26,8 +26,12 @@ final class MediaAdapterTransport {
     private var process: Process?
     private var stdinPipe: Pipe?
     private let commandQueue = DispatchQueue(label: "ledge.media.adapter.commands")
-    /// Streaming callbacks are serialized onto the main queue, so one decoder
-    /// can be reused instead of allocating two for every now-playing update.
+    /// Artwork payloads can be large. Decode them away from the main thread so
+    /// a track change never competes with notch animation or pointer handling.
+    private let decodeQueue = DispatchQueue(
+        label: "ledge.media.adapter.decode",
+        qos: .userInitiated
+    )
     private let decoder = JSONDecoder()
     private var intentionalStop = false
 
@@ -112,6 +116,7 @@ final class MediaAdapterTransport {
         // start()/stop() on the main thread never race it.
         var lineBuffer = Data()
         output.fileHandleForReading.readabilityHandler = { [weak self, weak proc] handle in
+            guard let proc else { return }
             let data = handle.availableData
             if data.isEmpty {
                 handle.readabilityHandler = nil
@@ -122,10 +127,7 @@ final class MediaAdapterTransport {
             while let idx = lineBuffer.firstIndex(of: newline) {
                 let lineData = lineBuffer.subdata(in: lineBuffer.startIndex..<idx)
                 lineBuffer.removeSubrange(lineBuffer.startIndex...idx)
-                DispatchQueue.main.async { [weak self, weak proc] in
-                    guard let self, let proc, self.process === proc else { return }
-                    self.handleLine(lineData)
-                }
+                self?.decode(lineData, from: proc)
             }
         }
 
@@ -159,19 +161,25 @@ final class MediaAdapterTransport {
         stdinPipe = nil
     }
 
-    /// Always called on the main queue, only for the current process' output.
-    private func handleLine(_ lineData: Data) {
-        guard !lineData.isEmpty else { return }
-        if lineData == Self.nilPayload {
-            onTrackInfo?(nil, false)
-            return
+    private func decode(_ lineData: Data, from process: Process) {
+        decodeQueue.async { [weak self, weak process] in
+            guard let self, !lineData.isEmpty else { return }
+            let decoded: (TrackInfo?, Bool)?
+            if lineData == Self.nilPayload {
+                decoded = (nil, false)
+            } else if let envelope = try? self.decoder.decode(AdapterEnvelope.self, from: lineData) {
+                // Decode the payload and diff marker once, including any image,
+                // before handing the lightweight state mutation to the UI.
+                decoded = (TrackInfo(payload: envelope.payload), envelope.diff ?? false)
+            } else {
+                decoded = nil // Ignore non-JSON diagnostics on stdout.
+            }
+            guard let decoded else { return }
+            DispatchQueue.main.async { [weak self, weak process] in
+                guard let self, let process, self.process === process else { return }
+                self.onTrackInfo?(decoded.0, decoded.1)
+            }
         }
-        if let envelope = try? decoder.decode(AdapterEnvelope.self, from: lineData) {
-            // Decode the payload and its diff marker together. Decoding the
-            // same JSON twice was especially wasteful when it carried artwork.
-            onTrackInfo?(TrackInfo(payload: envelope.payload), envelope.diff ?? false)
-        }
-        // Non-JSON diagnostics on stdout are ignored.
     }
 
     // MARK: - Commands
