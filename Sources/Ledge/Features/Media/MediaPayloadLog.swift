@@ -44,11 +44,22 @@ enum MediaPayloadLog {
             line = "\(stamp) <nil payload>\n"
         }
 
-        let data = Data(line.utf8)
+        // Seeded from the file already on disk, so the cap survives a
+        // relaunch instead of restarting the count against the same file.
+        append(Data(line.utf8))
+    }
+
+    /// Free-text diagnostic under the same flag, for tracing a lookup that
+    /// fails silently — an artwork source has no UI to report into.
+    static func note(_ message: String) {
+        if enabled == nil { refreshEnabled() }
+        guard enabled == true else { return }
+        append(Data("\(Date()) \(message)\n".utf8))
+    }
+
+    private static func append(_ data: Data) {
         queue.async {
             let url = self.url
-            // Seeded from the file already on disk, so the cap survives a
-            // relaunch instead of restarting the count against the same file.
             if bytesWritten == nil {
                 let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
                 bytesWritten = (attributes?[.size] as? Int) ?? 0

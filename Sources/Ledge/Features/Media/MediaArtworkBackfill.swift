@@ -39,6 +39,12 @@ enum MediaArtworkBackfill {
         if let local = await playerArtwork(forBundleIdentifier: state.bundleIdentifier) {
             return .found(local)
         }
+        // The file on disk, before the network. It is exact rather than a guess
+        // at the right release, and it is the only source for a local file:
+        // Spotify draws a cover for those and publishes it nowhere.
+        if let embedded = await MediaLocalFileArtwork.artwork(title: state.title, artist: state.artist) {
+            return .found(embedded)
+        }
         guard allowRemote else { return .notFound }
         return await remoteArtwork(artist: state.artist, album: state.album)
     }

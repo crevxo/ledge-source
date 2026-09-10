@@ -1,0 +1,196 @@
+import AVFoundation
+import AppKit
+
+/// Reads artwork out of the audio file on disk.
+///
+/// Spotify shows a cover for local files but publishes it nowhere: MediaRemote
+/// carries no image and `artwork url of current track` is `missing value`. The
+/// picture it is drawing comes from the file's own tags, and those are readable
+/// — the track just has to be found first, which Spotlight does by title.
+///
+/// This is tried before any network lookup. It is offline, exact rather than a
+/// guess at the right release, and usually a far larger image than a cover
+/// database returns.
+enum MediaLocalFileArtwork {
+    private static let cache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 32
+        cache.totalCostLimit = 48 * 1_024 * 1_024
+        return cache
+    }()
+    /// Titles already searched for and not found on disk. Most tracks are not
+    /// local files, and a Spotlight query per playing track is wasted work.
+    private static let missLock = NSLock()
+    private static var misses = Set<String>()
+
+    static func artwork(title: String, artist: String) async -> NSImage? {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let artist = artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return nil }
+        let key = "\(title)\u{1F}\(artist)" as NSString
+
+        if let cached = cache.object(forKey: key) { return cached }
+        if hasMissed(key as String) { return nil }
+        await requestFolderAccessIfNeeded()
+
+        guard let url = await locate(title: title, artist: artist) else {
+            MediaPayloadLog.note("localArtwork: no Spotlight match for title=\"\(title)\" artist=\"\(artist)\"")
+            recordMiss(key as String)
+            return nil
+        }
+        guard let image = await embeddedArtwork(in: url) else {
+            MediaPayloadLog.note("localArtwork: found \(url.path) but no readable artwork (check file access permission)")
+            recordMiss(key as String)
+            return nil
+        }
+        MediaPayloadLog.note("localArtwork: \(url.lastPathComponent) -> \(Int(image.size.width))x\(Int(image.size.height))")
+        cache.setObject(image, forKey: key, cost: cost(of: image))
+        return image
+    }
+
+    private static func hasMissed(_ key: String) -> Bool {
+        missLock.lock()
+        defer { missLock.unlock() }
+        return misses.contains(key)
+    }
+
+    private static func recordMiss(_ key: String) {
+        missLock.lock()
+        defer { missLock.unlock() }
+        if misses.count > 256 { misses.removeAll() }
+        misses.insert(key)
+    }
+
+    // MARK: Permission
+
+    /// macOS gates Music, Downloads, Documents and Desktop behind a per-app
+    /// grant, and Spotlight enforces it by *omitting* files the caller may not
+    /// see — no error, no prompt, just an empty result that reads exactly like
+    /// "the track is not on this Mac". Nothing can be found in those folders
+    /// until the grant exists, and the grant is only offered when the app
+    /// touches the folder directly.
+    ///
+    /// So the folders are touched once, the first time a track turns up with no
+    /// artwork. That is the moment the access is actually needed, which is the
+    /// only honest moment to ask for it.
+    private static let accessKey = "media.localArtworkFolderAccess"
+
+    private static func requestFolderAccessIfNeeded() async {
+        guard !UserDefaults.standard.bool(forKey: accessKey) else { return }
+        UserDefaults.standard.set(true, forKey: accessKey)
+        await Task.detached(priority: .utility) {
+            let fm = FileManager.default
+            let home = fm.homeDirectoryForCurrentUser
+            // Where music actually lives. Documents and Desktop are left alone
+            // rather than stacking four prompts on someone playing a song.
+            for folder in ["Music", "Downloads"] {
+                // The read itself is the request; the result does not matter.
+                _ = try? fm.contentsOfDirectory(
+                    atPath: home.appendingPathComponent(folder).path
+                )
+            }
+        }.value
+        MediaPayloadLog.note("localArtwork: requested folder access")
+    }
+
+    // MARK: Finding the file
+
+    /// Spotlight is asked for the title tag and the file name together — a
+    /// download often carries one and not the other.
+    ///
+    /// This uses `NSMetadataQuery` rather than the lower-level `MDQuery`.
+    /// `MDQuery` needs a run loop on the calling thread and returns zero
+    /// results without one, silently, which reads exactly like "the file is not
+    /// on this Mac". `NSMetadataQuery` gathers on its own threads and reports
+    /// back here, so it is safe to run from the main actor without blocking.
+    @MainActor
+    private static func locate(title: String, artist: String) async -> URL? {
+        let query = NSMetadataQuery()
+        query.predicate = NSPredicate(
+            format: "(kMDItemContentTypeTree ==[c] %@) AND ((kMDItemTitle ==[cd] %@) OR (kMDItemFSName BEGINSWITH[cd] %@))",
+            "public.audio", title, title
+        )
+        query.searchScopes = [NSMetadataQueryLocalComputerScope]
+        query.operationQueue = .main
+
+        let items = await withCheckedContinuation { (continuation: CheckedContinuation<[NSMetadataItem], Never>) in
+            let state = QueryState()
+            state.finish = { results in
+                guard !state.finished else { return }
+                state.finished = true
+                state.finish = nil
+                if let observer = state.observer { NotificationCenter.default.removeObserver(observer) }
+                query.stop()
+                continuation.resume(returning: results)
+            }
+            state.observer = NotificationCenter.default.addObserver(
+                forName: .NSMetadataQueryDidFinishGathering, object: query, queue: .main
+            ) { notification in
+                // The notification carries the query, so the closure does not
+                // have to capture it across an isolation boundary.
+                MainActor.assumeIsolated {
+                    guard let finished = notification.object as? NSMetadataQuery else {
+                        state.finish?([])
+                        return
+                    }
+                    state.finish?((0..<finished.resultCount).compactMap {
+                        finished.result(at: $0) as? NSMetadataItem
+                    })
+                }
+            }
+            // Spotlight normally answers in milliseconds. This only exists so a
+            // wedged index cannot leave the lookup suspended forever.
+            Task { @MainActor [state] in
+                try? await Task.sleep(for: .seconds(4))
+                state.finish?([])
+            }
+            query.start()
+        }
+        return pick(from: items, artist: artist)
+    }
+
+    @MainActor
+    private final class QueryState {
+        var finished = false
+        var observer: NSObjectProtocol?
+        var finish: (([NSMetadataItem]) -> Void)?
+    }
+
+    /// When several files match, the artist tag picks between them.
+    private static func pick(from items: [NSMetadataItem], artist: String) -> URL? {
+        var fallback: URL?
+        for item in items {
+            guard let path = item.value(forAttribute: NSMetadataItemPathKey as String) as? String else { continue }
+            let url = URL(fileURLWithPath: path)
+            if fallback == nil { fallback = url }
+            guard !artist.isEmpty else { return url }
+            let authors = (item.value(forAttribute: NSMetadataItemAuthorsKey as String) as? [String]) ?? []
+            if authors.contains(where: {
+                $0.compare(artist, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+            }) {
+                return url
+            }
+        }
+        return fallback
+    }
+
+    // MARK: Reading the tag
+
+    private static func embeddedArtwork(in url: URL) async -> NSImage? {
+        let asset = AVURLAsset(url: url)
+        guard let metadata = try? await asset.load(.commonMetadata) else { return nil }
+        for item in metadata where item.commonKey == .commonKeyArtwork {
+            if let data = try? await item.load(.dataValue), let image = NSImage(data: data) {
+                return image
+            }
+        }
+        return nil
+    }
+
+    private static func cost(of image: NSImage) -> Int {
+        let pixels = image.representations.reduce(0) { result, representation in
+            result + max(1, representation.pixelsWide) * max(1, representation.pixelsHigh)
+        }
+        return max(1, pixels * 4)
+    }
+}
