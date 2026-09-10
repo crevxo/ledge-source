@@ -21,6 +21,7 @@ final class LyricsManager: ObservableObject {
     private var loadedIdentity = ""
     private var cache: [String: CachedLyrics] = [:]
     private var trackObserver: AnyCancellable?
+    private var prefetchTask: Task<Void, Never>?
 
     private init() { loadCache() }
 
@@ -33,8 +34,9 @@ final class LyricsManager: ObservableObject {
             .map { $0?.trackIdentity ?? "" }
             .removeDuplicates()
             .debounce(for: .milliseconds(350), scheduler: DispatchQueue.main)
-            .sink { _ in
-                Task { @MainActor [weak self] in
+            .sink { [weak self] _ in
+                self?.prefetchTask?.cancel()
+                self?.prefetchTask = Task { @MainActor [weak self] in
                     await self?.load(for: MusicManager.shared.playback)
                 }
             }
@@ -48,6 +50,7 @@ final class LyricsManager: ObservableObject {
         let identity = playback.trackIdentity
         guard identity != loadedIdentity else { return }
         loadedIdentity = identity
+        isLoading = false
         lines = []
         plainLyrics = ""
         if let cached = cache[identity] {
@@ -57,7 +60,11 @@ final class LyricsManager: ObservableObject {
 
         isLoading = true
         status = "Looking up lyrics…"
-        defer { isLoading = false }
+        defer {
+            // An older request must not clear the loading state of the track
+            // that replaced it while the network operation was in flight.
+            if loadedIdentity == identity { isLoading = false }
+        }
         do {
             var components = URLComponents(string: "https://lrclib.net/api/get")!
             var items = [
@@ -73,10 +80,14 @@ final class LyricsManager: ObservableObject {
             request.timeoutInterval = 8
             request.setValue(AppMetadata.userAgent, forHTTPHeaderField: "User-Agent")
             let (data, response) = try await URLSession.shared.data(for: request)
+            guard !Task.isCancelled, loadedIdentity == identity,
+                  MusicManager.shared.playback?.trackIdentity == identity else { return }
             guard let http = response as? HTTPURLResponse else { throw LyricsError.invalidResponse }
             if http.statusCode == 404 { throw LyricsError.notFound }
             guard (200..<300).contains(http.statusCode) else { throw LyricsError.server(http.statusCode) }
             let result = try JSONDecoder().decode(LyricsResult.self, from: data)
+            guard loadedIdentity == identity,
+                  MusicManager.shared.playback?.trackIdentity == identity else { return }
             cache[identity] = CachedLyrics(result: result, fetchedAt: Date())
             trimCache()
             saveCache()
@@ -85,9 +96,11 @@ final class LyricsManager: ObservableObject {
             // A newer track superseded this lookup (SwiftUI cancels the old
             // `.task`); leave the UI to the request that replaced it.
             if Task.isCancelled || (error as? URLError)?.code == .cancelled {
-                loadedIdentity = ""
+                if loadedIdentity == identity { loadedIdentity = "" }
                 return
             }
+            guard loadedIdentity == identity,
+                  MusicManager.shared.playback?.trackIdentity == identity else { return }
             lines = []
             plainLyrics = ""
             status = (error as? LocalizedError)?.errorDescription ?? "Lyrics could not be loaded."
@@ -153,6 +166,7 @@ final class LyricsManager: ObservableObject {
 
     private func clear(status: String) {
         loadedIdentity = ""
+        isLoading = false
         lines = []
         plainLyrics = ""
         self.status = status

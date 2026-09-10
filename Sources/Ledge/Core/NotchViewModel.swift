@@ -197,7 +197,12 @@ final class NotchViewModel: ObservableObject {
     }
 
     private var pointerIsInsideClosedNotch: Bool {
-        geometry.notchFrame
+        CGRect(
+            x: geometry.screenFrame.midX - closedSize.width / 2,
+            y: geometry.screenFrame.maxY - closedSize.height,
+            width: closedSize.width,
+            height: closedSize.height
+        )
             .insetBy(dx: -3, dy: -2)
             .contains(NSEvent.mouseLocation)
     }

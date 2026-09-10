@@ -32,18 +32,44 @@ private enum Spectrum {
         ofType: Float.self, usingSequence: .hanningDenormalized, count: fftSize, isHalfWindow: false
     )
 
-    /// dBFS mapped onto the bar's 0...1 height. A decibel scale is what makes
-    /// quiet passages readable and stops loud ones from pinning at full height.
-    /// This 42 dB window is deliberately tight so the bars travel further at
-    /// normal listening levels; widening it flattens the whole display, and
-    /// narrowing it any more pins loud material at the ceiling.
-    static let floorDB: Float = -60
-    static let ceilingDB: Float = -18
+    /// Apple's own level meters (the `MeterTable` in their audio samples) do
+    /// not plot decibels directly. They convert to linear amplitude, normalise
+    /// against a floor, then take a root of the result. `curveRoot` is that
+    /// root — it lifts quiet material clear of the baseline without pinning
+    /// loud material at the top.
+    static let curveRoot: Float = 1.25
 
-    /// Meter ballistics: near-instant rise, quick fall (~0.13 s). Below roughly
-    /// 0.10 s the bars start to strobe on percussive material.
-    static let attack: Float = 0.85
-    static let release: Float = 0.24
+    /// Each band is measured against its own recent peak rather than a fixed
+    /// window, which is what lets a quiet track use the same full height as a
+    /// loud one. The peak is the ceiling; the floor sits this far below it.
+    ///
+    /// The width is the whole game. A wide window is technically honest and
+    /// visually dead: real music varies only a few decibels frame to frame, so
+    /// a 40 dB window turns a hard beat into a tenth of the bar. At 20 dB a
+    /// kick drum swings its band the full height.
+    static let spanDB: Float = 20
+    static let headroomDB: Float = 5
+
+    /// Bounds on the ceiling, so it cannot climb into a loud master's headroom
+    /// or sink far enough that room tone gets amplified into a light show.
+    static let ceilingRangeDB: ClosedRange<Float> = -58 ... -6
+    static let ceilingResting: Float = -30
+
+    /// Chases a rising level at once so a swell is accommodated immediately,
+    /// and forgets it slowly so one transient does not flatten the next thirty
+    /// seconds of display.
+    static let ceilingAttack: Float = 0.30
+    static let ceilingRelease: Float = 0.008
+
+    /// Anything below this is silence, not quiet music, and must read as
+    /// silence however far the window has drifted.
+    static let gateDB: Float = -72
+
+    static let attack: Float = 0.9
+    static let release: [Float] = (0..<bandCount).map { index in
+        let position = Float(index) / Float(max(1, bandCount - 1))
+        return 0.14 + 0.16 * position
+    }
 }
 
 /// Captures outgoing system audio only while a waveform is on-screen.
@@ -73,10 +99,21 @@ final class SystemAudioMeter: ObservableObject {
 
     nonisolated(unsafe) private var lastPublish = DispatchTime(uptimeNanoseconds: 0)
     nonisolated(unsafe) private var hasDeliveredAudio = false
+    /// When Core Audio last handed us a buffer. A tap can be started
+    /// successfully and still deliver nothing — Spotify Connect playing to a
+    /// phone leaves this Mac silent while the player still reports playing.
+    nonisolated(unsafe) private var lastBuffer = DispatchTime(uptimeNanoseconds: 0)
     /// Rolling window of mono samples awaiting the next transform.
     nonisolated(unsafe) private var window = [Float](repeating: 0, count: Spectrum.fftSize)
     nonisolated(unsafe) private var windowFill = 0
     nonisolated(unsafe) private var smoothed = [Float](repeating: 0, count: Spectrum.bandCount)
+    /// Each band's recent peak, in dB. A fixed window has to be wide enough
+    /// for the loudest master and the quietest, which leaves every ordinary
+    /// track using a fraction of the bar's travel. This follows the music
+    /// instead, so whatever is playing uses the full height.
+    nonisolated(unsafe) private var ceilingTracker = [Float](
+        repeating: Spectrum.ceilingResting, count: Spectrum.bandCount
+    )
     nonisolated(unsafe) private var sampleRate: Double = 48_000
     nonisolated(unsafe) private let fft = vDSP.FFT(
         log2n: vDSP_Length(Spectrum.fftLog2),
@@ -101,6 +138,11 @@ final class SystemAudioMeter: ObservableObject {
     /// graph on the main thread.
     private var teardownTask: Task<Void, Never>?
 
+    /// Polls for a tap that started but is not delivering, and rebuilds it.
+    private var watchdogTask: Task<Void, Never>?
+    private var rebuildAttempts = 0
+    private var nextRebuildAfter = Date.distantPast
+
     func release() {
         users = max(0, users - 1)
         guard users == 0 else { return }
@@ -110,6 +152,53 @@ final class SystemAudioMeter: ObservableObject {
             guard let self, !Task.isCancelled, self.users == 0 else { return }
             self.stop()
         }
+    }
+
+    /// A tap that is running but silent and a tap that is broken look
+    /// identical from the outside: no buffers either way. Core Audio does not
+    /// report the difference, so the only way to tell is to rebuild and see.
+    /// Backing off means a genuinely silent Mac costs one rebuild every half
+    /// minute rather than a continuous thrash of the audio graph.
+    private static let stallThreshold: TimeInterval = 2
+
+    private func startWatchdog() {
+        watchdogTask?.cancel()
+        watchdogTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, !Task.isCancelled else { return }
+                self.checkForStalledTap()
+            }
+        }
+    }
+
+    private func checkForStalledTap() {
+        guard isCapturing, users > 0 else { return }
+        let idle = Double(DispatchTime.now().uptimeNanoseconds &- lastBuffer.uptimeNanoseconds) / 1_000_000_000
+        guard idle > Self.stallThreshold else { return }
+
+        if isReceivingAudio {
+            // Bars must go flat now. Continuing to show the last levels, or a
+            // synthetic animation, would claim we can hear something we cannot.
+            isReceivingAudio = false
+            hasDeliveredAudio = false
+        }
+        status = "No audio is playing through this Mac. If the track is on another device, there is nothing to capture."
+
+        guard Date() >= nextRebuildAfter else { return }
+        rebuildAttempts += 1
+        // 4s, 8s, 16s, then every 30s.
+        let delay = min(30, 2 * pow(2, Double(min(rebuildAttempts, 4))))
+        nextRebuildAfter = Date().addingTimeInterval(delay)
+        stop()
+        start()
+    }
+
+    private func audioDidArrive() {
+        isReceivingAudio = true
+        rebuildAttempts = 0
+        nextRebuildAfter = .distantPast
+        status = "Waveform follows outgoing system audio."
     }
 
     private func start() {
@@ -160,6 +249,7 @@ final class SystemAudioMeter: ObservableObject {
         window = [Float](repeating: 0, count: Spectrum.fftSize)
         windowFill = 0
         smoothed = [Float](repeating: 0, count: Spectrum.bandCount)
+        resetAdaptiveWindow()
         hasDeliveredAudio = false
         isReceivingAudio = false
 
@@ -180,18 +270,21 @@ final class SystemAudioMeter: ObservableObject {
             return
         }
         isCapturing = true
+        lastBuffer = DispatchTime.now()
         status = "Waveform follows outgoing system audio."
+        startWatchdog()
     }
 
     private nonisolated func consume(_ inputData: UnsafePointer<AudioBufferList>) {
         appendSamples(inputData)
+        let now = DispatchTime.now()
+        lastBuffer = now
         if !hasDeliveredAudio {
             hasDeliveredAudio = true
-            Task { @MainActor [weak self] in self?.isReceivingAudio = true }
+            Task { @MainActor [weak self] in self?.audioDidArrive() }
         }
 
-        let now = DispatchTime.now()
-        guard now.uptimeNanoseconds - lastPublish.uptimeNanoseconds >= 28_500_000 else { return }
+        guard now.uptimeNanoseconds - lastPublish.uptimeNanoseconds >= 16_000_000 else { return }
         guard windowFill >= Spectrum.fftSize, let fft else { return }
         lastPublish = now
 
@@ -273,6 +366,11 @@ final class SystemAudioMeter: ObservableObject {
         var result = [Float](repeating: 0, count: Spectrum.bandCount)
         for band in 0..<Spectrum.bandCount {
             let lowBin = max(1, Int(Spectrum.bandEdges[band] / binWidth))
+            guard lowBin < half else {
+                smoothed[band] += (0 - smoothed[band]) * Spectrum.release[band]
+                result[band] = max(0.04, smoothed[band])
+                continue
+            }
             let highBin = min(half - 1, max(lowBin, Int(Spectrum.bandEdges[band + 1] / binWidth)))
             // Power average across the band, so a wide treble band is not
             // penalised for spreading the same energy over more bins.
@@ -281,15 +379,43 @@ final class SystemAudioMeter: ObservableObject {
             let rms = sqrt(power / Float(highBin - lowBin + 1))
 
             let db = 20 * log10(max(rms, 1e-7)) + Spectrum.bandTiltDB[band]
-            // Height is linear in decibels — no extra curve. That is what keeps
-            // a quiet passage off the floor and a loud one off the ceiling.
-            let target = min(1, max(0, (db - Spectrum.floorDB) / (Spectrum.ceilingDB - Spectrum.floorDB)))
+            let target = normalize(db, band: band)
 
-            let coefficient = target > smoothed[band] ? Spectrum.attack : Spectrum.release
+            let coefficient = target > smoothed[band] ? Spectrum.attack : Spectrum.release[band]
             smoothed[band] += (target - smoothed[band]) * coefficient
             result[band] = min(1, max(0.04, smoothed[band]))
         }
         return result
+    }
+
+    /// Moves this band's ceiling toward the level it is actually seeing, then
+    /// places `db` in the window hanging below it. Two things make the bars
+    /// travel: the window tracks the music rather than spanning every possible
+    /// master, and the result is curved the way Apple's meters curve theirs.
+    private nonisolated func normalize(_ db: Float, band: Int) -> Float {
+        guard db > Spectrum.gateDB else {
+            // Silence. Let the ceiling drift back to its resting place so the
+            // next track is not measured against the last one's peaks.
+            ceilingTracker[band] += (Spectrum.ceilingResting - ceilingTracker[band]) * Spectrum.ceilingRelease
+            return 0
+        }
+
+        // Keep headroom above the recent signal. Converging the ceiling to the
+        // signal itself makes every steady sound settle at 100% height.
+        let desiredCeiling = db + Spectrum.headroomDB
+        let rate = desiredCeiling > ceilingTracker[band] ? Spectrum.ceilingAttack : Spectrum.ceilingRelease
+        ceilingTracker[band] += (desiredCeiling - ceilingTracker[band]) * rate
+
+        let ceiling = min(
+            max(ceilingTracker[band], Spectrum.ceilingRangeDB.lowerBound),
+            Spectrum.ceilingRangeDB.upperBound
+        )
+        let position = min(1, max(0, (db - (ceiling - Spectrum.spanDB)) / Spectrum.spanDB))
+        return powf(position, 1 / Spectrum.curveRoot)
+    }
+
+    private func resetAdaptiveWindow() {
+        ceilingTracker = [Float](repeating: Spectrum.ceilingResting, count: Spectrum.bandCount)
     }
 
     /// The aggregate device decides the rate the IOProc delivers; the band
@@ -322,11 +448,14 @@ final class SystemAudioMeter: ObservableObject {
         tapID = AudioObjectID(kAudioObjectUnknown)
         teardownTask?.cancel()
         teardownTask = nil
+        watchdogTask?.cancel()
+        watchdogTask = nil
         isCapturing = false
         isReceivingAudio = false
         hasDeliveredAudio = false
         windowFill = 0
         smoothed = [Float](repeating: 0, count: Spectrum.bandCount)
+        resetAdaptiveWindow()
         levels = [Float](repeating: 0.08, count: Spectrum.bandCount)
         if users == 0 { status = "Real waveform is idle." }
     }
@@ -361,9 +490,10 @@ struct RealAudioWaveform: View {
     @AppStorage("media.realAudioWaveform") private var realAudioEnabled = false
 
     var body: some View {
-        // Matches the meter's 35 Hz publish rate. Sampling slower than the
-        // analyser publishes just discards motion that was already computed.
-        TimelineView(.animation(minimumInterval: 1.0 / 35.0, paused: !isPlaying)) { timeline in
+        // Only the synthetic style needs a clock. Real levels arrive as
+        // published updates from the analyser, so running a second 60 Hz timer
+        // alongside them would redraw the same bars twice.
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isPlaying || realAudioEnabled)) { timeline in
             HStack(alignment: .center, spacing: spacing) {
                 ForEach(0..<barCount, id: \.self) { index in
                     Capsule(style: .continuous)
@@ -385,29 +515,44 @@ struct RealAudioWaveform: View {
     }
 
     /// A 3- or 4-bar widget must still span the whole spectrum, so each bar
-    /// averages its slice of the analyser's bands rather than sampling one.
+    /// covers a slice of the analyser's bands. It leans on the loudest band in
+    /// its slice rather than the average: averaging three bands cancels their
+    /// peaks against each other, which is what makes a four-bar meter sit
+    /// almost still while the twelve-band one underneath it is moving.
     private func bandAverage(for index: Int) -> Float {
         let bands = meter.levels
         guard !bands.isEmpty, barCount > 0 else { return 0.04 }
         let lower = index * bands.count / barCount
         let upper = max(lower + 1, (index + 1) * bands.count / barCount)
         let slice = bands[lower..<min(upper, bands.count)]
-        return slice.isEmpty ? 0.04 : slice.reduce(0, +) / Float(slice.count)
+        guard !slice.isEmpty else { return 0.04 }
+        let peak = slice.max() ?? 0
+        let mean = slice.reduce(0, +) / Float(slice.count)
+        return mean * 0.3 + peak * 0.7
     }
 
     private func height(for index: Int, at date: Date) -> CGFloat {
-        guard isPlaying else { return max(2.5, maxBarHeight * 0.16) }
-        // Once the tap is delivering buffers, trust it even when the level is at
-        // the floor. Silence during playback is real information — a stalled or
-        // buffering track must show flat bars, not a fake animation.
-        if realAudioEnabled, meter.isCapturing, meter.isReceivingAudio {
+        let idle = max(2.5, maxBarHeight * 0.16)
+        guard isPlaying else { return idle }
+
+        if realAudioEnabled {
+            // Once the tap is delivering buffers, trust it even when the level
+            // is at the floor. Silence during playback is real information — a
+            // stalled or buffering track must show flat bars, not a fake
+            // animation.
+            guard meter.isCapturing, meter.isReceivingAudio else {
+                // No audio is reaching this Mac. Spotify Connect playing to a
+                // phone still reports a playing track here, and there is
+                // genuinely nothing to capture. Someone who asked for the real
+                // waveform is owed flat bars, not an invented one.
+                return idle
+            }
             return max(2.5, maxBarHeight * CGFloat(bandAverage(for: index)))
         }
-        // Only when Core Audio permission or a device format prevents real
-        // samples entirely: keep an honest playback animation rather than a
-        // frozen glyph — unless the position says the track is stalled, in
-        // which case animating would be a lie.
-        guard !isStalled else { return max(2.5, maxBarHeight * 0.16) }
+
+        // The animated style, chosen deliberately in settings — unless the
+        // position says the track is stalled, in which case animating is a lie.
+        guard !isStalled else { return idle }
         let time = date.timeIntervalSinceReferenceDate
         let wave = (sin(time * (2.7 + Double(index) * 0.37) + Double(index) * 1.3) + 1) / 2
         return max(2.5, maxBarHeight * CGFloat(0.2 + wave * 0.8))

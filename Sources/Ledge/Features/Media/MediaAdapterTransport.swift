@@ -283,8 +283,12 @@ extension MediaPlaybackState {
         } else if switchedTrack {
             merged.elapsed = 0
         }
-        merged.timestamp = payload.timestampEpochMicros
-            .map { Date(timeIntervalSince1970: $0 / 1_000_000) } ?? Date()
+        if payload.elapsedTimeMicros != nil || switchedTrack {
+            // A fresh position is valid now. Metadata-only diffs must retain
+            // the old timestamp or they rewind client-side extrapolation.
+            merged.timestamp = payload.timestampEpochMicros
+                .map { Date(timeIntervalSince1970: $0 / 1_000_000) } ?? Date()
+        }
         if let shuffle = payload.shuffleMode.flatMap({ ShuffleMode(rawValue: $0.rawValue) }) {
             merged.shuffleMode = shuffle
         }

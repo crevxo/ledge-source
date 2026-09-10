@@ -228,6 +228,9 @@ final class ClipboardStore: ObservableObject {
     private func insert(_ entry: ClipboardEntry) {
         if let existing = entries.firstIndex(where: { $0.digest == entry.digest }) {
             let old = entries.remove(at: existing)
+            if old.imageFilename != entry.imageFilename {
+                discardImage(old.imageFilename)
+            }
             var refreshed = entry
             refreshed.isPinned = old.isPinned
             entries.insert(refreshed, at: 0)
@@ -259,10 +262,16 @@ final class ClipboardStore: ObservableObject {
     }
 
     private func load() {
-        guard let data = try? Data(contentsOf: Self.storeURL),
-              let decoded = try? JSONDecoder().decode([ClipboardEntry].self, from: data) else { return }
+        guard let data = try? Data(contentsOf: Self.storeURL) else { return }
+        guard let decoded = Self.decodeEntries(data) else { return }
         entries = decoded
         trim()
+    }
+
+    nonisolated static func decodeEntries(_ data: Data) -> [ClipboardEntry]? {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode([ClipboardEntry].self, from: data)
     }
 
     private func save() {

@@ -1,4 +1,5 @@
 import XCTest
+import MediaRemoteAdapter
 @testable import Ledge
 
 /// Cases taken from a real Spotify session captured in Ledge-media.log,
@@ -71,5 +72,20 @@ final class PlaybackStateTests: XCTestCase {
             confirmedIdentity: nil,
             confirmedAt: .distantPast
         ))
+    }
+
+    func testMetadataOnlyDiffPreservesPositionTimestamp() {
+        let sampled = Date(timeIntervalSince1970: 1_000)
+        var state = current
+        state.timestamp = sampled
+        let payload = TrackInfo.Payload(
+            timestampEpochMicros: 2_000_000_000,
+            shuffleMode: .songs
+        )
+
+        let merged = state.merging(payload: payload)
+
+        XCTAssertEqual(merged.elapsed, state.elapsed)
+        XCTAssertEqual(merged.timestamp, sampled)
     }
 }

@@ -62,8 +62,12 @@ final class MediaScriptPlayerController {
 
     private var observers: [NSObjectProtocol] = []
     private var pollTimer: Timer?
-    private var scriptCache: [String: NSAppleScript] = [:]
     private var reportedPermissionDenial = false
+    private var refreshTask: Task<Void, Never>?
+    private var refreshGeneration = 0
+    nonisolated private static let scriptQueue = DispatchQueue(
+        label: "com.santiago.ledge.media-fallback-script", qos: .utility
+    )
 
     private var artworkIdentity: String?
     private var artworkImage: NSImage?
@@ -102,6 +106,9 @@ final class MediaScriptPlayerController {
         observers.removeAll()
         pollTimer?.invalidate()
         pollTimer = nil
+        refreshTask?.cancel()
+        refreshTask = nil
+        refreshGeneration += 1
         activePlayer = nil
         artworkIdentity = nil
         artworkImage = nil
@@ -118,27 +125,32 @@ final class MediaScriptPlayerController {
             onStateChanged?(nil)
             return
         }
-
-        var states: [(PlayerApp, MediaPlaybackState)] = []
-        for app in running {
-            if let state = fetchState(from: app) {
-                states.append((app, state))
+        refreshGeneration += 1
+        let generation = refreshGeneration
+        let previousPlayer = activePlayer
+        refreshTask?.cancel()
+        refreshTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            var states: [(PlayerApp, MediaPlaybackState)] = []
+            for app in running {
+                guard !Task.isCancelled else { return }
+                if let state = await self.fetchState(from: app) {
+                    states.append((app, state))
+                }
             }
+            guard !Task.isCancelled, self.isActive,
+                  self.refreshGeneration == generation else { return }
+            let chosen = states.first(where: { $0.1.isPlaying })
+                ?? states.first(where: { $0.0 == previousPlayer })
+                ?? states.first
+            guard let (app, state) = chosen else {
+                self.activePlayer = nil
+                self.onStateChanged?(nil)
+                return
+            }
+            self.activePlayer = app
+            self.deliver(state, from: app)
         }
-
-        // Prefer the player that is actually playing, then the sticky active
-        // player, then anything with a loaded track.
-        let chosen = states.first(where: { $0.1.isPlaying })
-            ?? states.first(where: { $0.0 == activePlayer })
-            ?? states.first
-
-        guard let (app, state) = chosen else {
-            activePlayer = nil
-            onStateChanged?(nil)
-            return
-        }
-        activePlayer = app
-        deliver(state, from: app)
     }
 
     private func deliver(_ state: MediaPlaybackState, from app: PlayerApp) {
@@ -155,7 +167,7 @@ final class MediaScriptPlayerController {
 
     // MARK: Per-app state scripts
 
-    private func fetchState(from app: PlayerApp) -> MediaPlaybackState? {
+    private func fetchState(from app: PlayerApp) async -> MediaPlaybackState? {
         let source: String
         switch app {
         case .spotify:
@@ -214,8 +226,9 @@ final class MediaScriptPlayerController {
             """
         }
 
-        guard let result = runScript(source),
-              let text = result.stringValue else { return nil }
+        let execution = await Self.execute(source)
+        handleScriptError(execution.errorCode)
+        guard let text = execution.descriptor?.stringValue else { return nil }
         if text == "STOPPED" { return nil }
 
         let parts = text.components(separatedBy: "\u{1F}")
@@ -294,8 +307,6 @@ final class MediaScriptPlayerController {
             task.resume()
 
         case .appleMusic:
-            // `raw data of artwork` must run on the main thread (NSAppleScript);
-            // only executed when the track changes.
             let source = """
             tell application "Music"
                 try
@@ -305,11 +316,15 @@ final class MediaScriptPlayerController {
                 end try
             end tell
             """
-            defer { artworkFetchInFlight = false }
-            guard let descriptor = runScript(source) else { return }
-            let data = descriptor.data
-            guard !data.isEmpty, let image = NSImage(data: data) else { return }
-            storeArtwork(image, identity: identity)
+            Task { @MainActor [weak self] in
+                let execution = await Self.execute(source)
+                guard let self else { return }
+                self.artworkFetchInFlight = false
+                self.handleScriptError(execution.errorCode)
+                guard let data = execution.descriptor?.data, !data.isEmpty,
+                      let image = NSImage(data: data) else { return }
+                self.storeArtwork(image, identity: identity)
+            }
         }
     }
 
@@ -362,39 +377,49 @@ final class MediaScriptPlayerController {
 
     private func tell(_ command: String) {
         guard let app = commandTarget() else { return }
-        // cached: false — command sources vary (seek positions etc.), so caching
-        // the compiled scripts would grow without bound.
-        _ = runScript("tell application \"\(app.scriptTarget)\" to \(command)", cached: false)
-        // Reflect the change quickly in the UI.
         Task { @MainActor [weak self] in
+            let execution = await Self.execute("tell application \"\(app.scriptTarget)\" to \(command)")
+            guard let self, !Task.isCancelled else { return }
+            self.handleScriptError(execution.errorCode)
             try? await Task.sleep(nanoseconds: 250_000_000)
-            self?.refresh()
+            guard !Task.isCancelled else { return }
+            self.refresh()
         }
     }
 
     // MARK: Script plumbing
 
-    private func runScript(_ source: String, cached: Bool = true) -> NSAppleEventDescriptor? {
-        let script: NSAppleScript
-        if cached, let existing = scriptCache[source] {
-            script = existing
-        } else {
-            guard let fresh = NSAppleScript(source: source) else { return nil }
-            if cached { scriptCache[source] = fresh }
-            script = fresh
+    private func handleScriptError(_ code: Int?) {
+        guard code == -1743, !reportedPermissionDenial else { return }
+        reportedPermissionDenial = true
+        onPermissionDenied?()
+    }
+
+    private final class ScriptExecution: @unchecked Sendable {
+        let descriptor: NSAppleEventDescriptor?
+        let errorCode: Int?
+        init(descriptor: NSAppleEventDescriptor?, errorCode: Int?) {
+            self.descriptor = descriptor
+            self.errorCode = errorCode
         }
-        var error: NSDictionary?
-        let result = script.executeAndReturnError(&error)
-        if let error {
-            let code = (error[NSAppleScript.errorNumber] as? Int) ?? 0
-            if code == -1743, !reportedPermissionDenial {
-                // errAEEventNotPermitted — user denied Automation access.
-                reportedPermissionDenial = true
-                onPermissionDenied?()
+    }
+
+    private nonisolated static func execute(_ source: String) async -> ScriptExecution {
+        await withCheckedContinuation { continuation in
+            scriptQueue.async {
+                guard let script = NSAppleScript(source: source) else {
+                    continuation.resume(returning: ScriptExecution(descriptor: nil, errorCode: nil))
+                    return
+                }
+                var error: NSDictionary?
+                let descriptor = script.executeAndReturnError(&error)
+                let code = error.flatMap { $0[NSAppleScript.errorNumber] as? Int }
+                continuation.resume(returning: ScriptExecution(
+                    descriptor: error == nil ? descriptor : nil,
+                    errorCode: code
+                ))
             }
-            return nil
         }
-        return result
     }
 }
 
