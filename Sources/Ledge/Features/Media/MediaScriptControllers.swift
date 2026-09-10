@@ -337,8 +337,13 @@ final class MediaScriptPlayerController {
     // MARK: Controls
 
     func togglePlayPause() { tell("playpause") }
-    func nextTrack() { tell("next track") }
-    func previousTrack() { tell("previous track") }
+    func nextTrack(onFailure: (@MainActor () -> Void)? = nil) {
+        tell("next track", onFailure: onFailure)
+    }
+
+    func previousTrack(onFailure: (@MainActor () -> Void)? = nil) {
+        tell("previous track", onFailure: onFailure)
+    }
 
     func seek(to seconds: TimeInterval) {
         tell("set player position to \(Int(seconds))")
@@ -375,12 +380,21 @@ final class MediaScriptPlayerController {
         return PlayerApp.allCases.first(where: \.isRunning)
     }
 
-    private func tell(_ command: String) {
-        guard let app = commandTarget() else { return }
+    private func tell(_ command: String, onFailure: (@MainActor () -> Void)? = nil) {
+        guard let app = commandTarget() else {
+            onFailure?()
+            return
+        }
         Task { @MainActor [weak self] in
             let execution = await Self.execute("tell application \"\(app.scriptTarget)\" to \(command)")
             guard let self, !Task.isCancelled else { return }
             self.handleScriptError(execution.errorCode)
+            if execution.errorCode != nil {
+                // Automation refused or the player rejected the command; the
+                // caller may still have a way through.
+                onFailure?()
+                return
+            }
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
             self.refresh()

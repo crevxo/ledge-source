@@ -558,13 +558,37 @@ final class MusicManager: ObservableObject {
         }
     }
 
+    /// Spotify mishandles the system next/previous commands for a local file:
+    /// instead of changing track it seeks about ten seconds through the one
+    /// playing. Its own scripting interface — the same path its UI buttons take
+    /// — moves correctly for both local and streamed tracks, so Spotify is
+    /// driven that way and falls back to the system command if Automation is
+    /// unavailable.
     func nextTrack() {
-        usingScriptFallback ? scriptController.nextTrack() : transport.send("next_track")
+        guard !usingScriptFallback else {
+            scriptController.nextTrack()
+            return
+        }
+        guard isSpotify else {
+            transport.send("next_track")
+            return
+        }
+        scriptController.nextTrack { [weak self] in self?.transport.send("next_track") }
     }
 
     func previousTrack() {
-        usingScriptFallback ? scriptController.previousTrack() : transport.send("previous_track")
+        guard !usingScriptFallback else {
+            scriptController.previousTrack()
+            return
+        }
+        guard isSpotify else {
+            transport.send("previous_track")
+            return
+        }
+        scriptController.previousTrack { [weak self] in self?.transport.send("previous_track") }
     }
+
+    private var isSpotify: Bool { playback?.bundleIdentifier == "com.spotify.client" }
 
     func seek(to seconds: TimeInterval) {
         let clamped = max(0, seconds)
