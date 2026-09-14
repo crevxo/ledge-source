@@ -55,12 +55,12 @@ struct HUDWingLeftView: View {
         HStack(spacing: 5) {
             Image(systemName: symbolName)
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
                 .frame(width: 20, alignment: .center)
                 .contentTransition(.symbolEffect(.replace))
             Text(label)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.white.opacity(0.6))
+                .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             Spacer(minLength: 0)
@@ -112,9 +112,9 @@ struct HUDWingRightView: View {
             let width = max(geo.size.width, 1)
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(.white.opacity(0.2))
+                    .fill(.primary.opacity(0.2))
                 Capsule()
-                    .fill(.white.opacity(isDimmed ? 0.4 : 1))
+                    .fill(.primary.opacity(isDimmed ? 0.4 : 1))
                     .frame(width: width * CGFloat(min(max(peek.value, 0), 1)))
             }
             .frame(height: barHeight)

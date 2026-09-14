@@ -6,7 +6,8 @@ import CoreGraphics
 /// Intercepts the hardware media keys (volume up/down, mute, brightness up/down)
 /// with a HID-level CGEventTap so the system OSD bezel never appears, applies the
 /// change through `HUDVolumeManager` / `HUDBrightnessManager`, and shows the
-/// notch HUD via `SneakPeekCoordinator` instead.
+/// notch HUD via `SneakPeekCoordinator` instead. The next/previous keys are
+/// also taken while Spotify is playing — see `handleTrackKey`.
 ///
 /// - Tap: `CGEvent.tapCreate(.cghidEventTap, .headInsertEventTap, .defaultTap, 1 << 14)`
 ///   (14 = NSSystemDefined), decoded via `NSEvent(cgEvent:)` subtype 8.
@@ -226,8 +227,13 @@ final class MediaKeyInterceptor: ObservableObject {
         let keyState = (keyFlags & 0xFF00) >> 8
         let isKeyDown = keyState == 0xA // 0xB = key up
 
+        if let trackKey = TrackKey(nxKeyCode: keyCode) {
+            let isRepeat = keyFlags & 0x1 == 1
+            return handleTrackKey(trackKey, isKeyDown: isKeyDown, isRepeat: isRepeat, event: event)
+        }
+
         guard let action = HUDMediaKeyAction(nxKeyCode: keyCode) else {
-            // Play/pause, next, etc. — never touched by this module.
+            // Play/pause and anything else — never touched by this module.
             return Unmanaged.passUnretained(event)
         }
 
@@ -247,6 +253,32 @@ final class MediaKeyInterceptor: ObservableObject {
             perform(action: action, step: step)
         }
         // Swallow key-down AND key-up so the system OSD never appears.
+        return nil
+    }
+
+    /// Spotify treats the system next/previous command as a ten-second seek
+    /// when the track is a local file, so the keyboard's track keys are taken
+    /// over while Spotify is the one playing and sent the way its own buttons
+    /// work instead. Every other player keeps receiving the keys untouched.
+    ///
+    /// AirPods and other Bluetooth remotes cannot be covered here: their
+    /// commands travel from the system straight to the player without ever
+    /// becoming key events.
+    private func handleTrackKey(
+        _ key: TrackKey, isKeyDown: Bool, isRepeat: Bool, event: CGEvent
+    ) -> Unmanaged<CGEvent>? {
+        let music = MusicManager.shared
+        guard interceptionWanted, axStatus,
+              music.playback?.bundleIdentifier == "com.spotify.client" else {
+            return Unmanaged.passUnretained(event)
+        }
+        if isKeyDown, !isRepeat {
+            switch key {
+            case .next: music.nextTrack()
+            case .previous: music.previousTrack()
+            }
+        }
+        // The key-up is swallowed too, or Spotify would see half a key press.
         return nil
     }
 
@@ -324,6 +356,21 @@ private enum HUDMediaKeyAction: Equatable {
 
     var isBrightness: Bool {
         self == .brightnessUp || self == .brightnessDown
+    }
+}
+
+/// Keyboards disagree on which code a track key sends: some use NEXT and
+/// PREVIOUS, Apple's own send FAST and REWIND. Both mean the same thing here.
+private enum TrackKey {
+    case next
+    case previous
+
+    init?(nxKeyCode: Int32) {
+        switch nxKeyCode {
+        case 17, 19: self = .next      // NX_KEYTYPE_NEXT, NX_KEYTYPE_FAST
+        case 18, 20: self = .previous  // NX_KEYTYPE_PREVIOUS, NX_KEYTYPE_REWIND
+        default: return nil
+        }
     }
 }
 

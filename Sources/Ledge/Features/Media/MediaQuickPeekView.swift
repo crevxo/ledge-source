@@ -26,12 +26,12 @@ struct MediaQuickPeekView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(playback.title.isEmpty ? "Unknown title" : playback.title)
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .lineLimit(1)
                     if !playback.artist.isEmpty {
                         Text(playback.artist)
                             .font(.system(size: 10))
-                            .foregroundStyle(.white.opacity(0.55))
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
                 }
@@ -65,11 +65,11 @@ struct MediaQuickPeekView: View {
                     .aspectRatio(contentMode: .fill)
             } else {
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .fill(Color.white.opacity(0.1))
+                    .fill(Color.primary.opacity(0.1))
                     .overlay(
                         Image(systemName: "music.note")
                             .font(.system(size: 9))
-                            .foregroundStyle(.white.opacity(0.5))
+                            .foregroundStyle(.secondary)
                     )
             }
         }

@@ -193,10 +193,12 @@ struct ClosedNotchActivityView: View {
     }
 
     var body: some View {
-        ZStack {
-            activity
-                .transition(.notchBubble)
-                .id(activityKey)
+        NotchGlassContainer {
+            ZStack {
+                activity
+                    .transition(.notchBubble)
+                    .id(activityKey)
+            }
         }
         .animation(Self.bubbleAnimation, value: activityKey)
         .onReceive(BatteryMonitor.shared.events) { _ in
@@ -221,14 +223,14 @@ struct ClosedNotchActivityView: View {
                 eventPill(
                     icon: btEvent.connected ? "bluetooth" : "bluetooth.slash",
                     text: btEvent.deviceName,
-                    color: btEvent.connected ? .blue : .white.opacity(0.8)
+                    color: btEvent.connected ? .blue : .primary.opacity(0.8)
                 )
             }
         } else if settings.liveActivitiesEnabled,
                   settings.mediaLiveActivity,
                   showsMedia {
             MediaQuickPeekView()
-                .background(activityBackground)
+                .notchPillSurface()
                 .allowsHitTesting(false)
         } else if settings.liveActivitiesEnabled, peek.visible {
             // The wings were built to fill a full-width closed notch, so pinning
@@ -243,7 +245,7 @@ struct ClosedNotchActivityView: View {
             }
             .padding(.trailing, 2)
             .frame(height: 28)
-            .background(activityBackground)
+            .notchPillSurface()
         }
     }
 
@@ -256,18 +258,12 @@ struct ClosedNotchActivityView: View {
         .foregroundStyle(color)
         .padding(.horizontal, 12)
         .frame(height: 28)
-        .background(activityBackground)
-    }
-
-    private var activityBackground: some View {
-        Capsule(style: .continuous)
-            .fill(Color.black.opacity(0.96))
-            .shadow(color: .black.opacity(0.28), radius: 6, y: 2)
+        .notchPillSurface()
     }
 
     private var batteryEventColor: Color {
         if case .lowBattery = battery.lastEvent { return .red }
-        return battery.isCharging || battery.isCharged ? .green : .white
+        return battery.isCharging || battery.isCharged ? .green : .primary
     }
 
     private func showTransient(_ event: TransientEvent) {
@@ -282,6 +278,51 @@ struct ClosedNotchActivityView: View {
             withAnimation(Self.bubbleAnimation) {
                 transientEvent = nil
             }
+        }
+    }
+}
+
+// MARK: - Glass surface
+
+/// The pill's material. On macOS 26 it is Liquid Glass with a light smoke
+/// tint, so it sits naturally under the black notch.
+///
+/// Glass flips itself to a light appearance over bright content however dark
+/// it is tinted, and hands that appearance down to what it contains. So every
+/// colour inside a pill is semantic (`.primary`, `.secondary`) rather than
+/// white: over a white page the text turns dark with the glass instead of
+/// vanishing into it. Earlier systems keep the solid black capsule, where the
+/// panel's dark appearance resolves the same colours to white.
+private struct NotchPillSurface: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content
+                .glassEffect(.regular.tint(.black.opacity(0.3)), in: Capsule(style: .continuous))
+        } else {
+            content.background(
+                Capsule(style: .continuous)
+                    .fill(Color.black.opacity(0.96))
+                    .shadow(color: .black.opacity(0.28), radius: 6, y: 2)
+            )
+        }
+    }
+}
+
+extension View {
+    fileprivate func notchPillSurface() -> some View { modifier(NotchPillSurface()) }
+}
+
+/// Glass shapes sharing a container blend into each other as they overlap, so
+/// when one pill replaces another mid-transition they merge like liquid rather
+/// than crossfading as two separate panes.
+private struct NotchGlassContainer<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        if #available(macOS 26.0, *) {
+            GlassEffectContainer(spacing: 14) { content }
+        } else {
+            content
         }
     }
 }
