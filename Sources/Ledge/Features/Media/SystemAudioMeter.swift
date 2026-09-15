@@ -103,6 +103,12 @@ final class SystemAudioMeter: ObservableObject {
     /// successfully and still deliver nothing — Spotify Connect playing to a
     /// phone leaves this Mac silent while the player still reports playing.
     nonisolated(unsafe) private var lastBuffer = DispatchTime(uptimeNanoseconds: 0)
+    /// When a buffer last carried any signal at all. A tap can also keep
+    /// delivering buffers of pure digital silence after the audio has moved
+    /// elsewhere — built against the speakers, it stays attached to them when
+    /// output switches to AirPods — so arriving buffers alone do not prove the
+    /// tap is hearing anything.
+    nonisolated(unsafe) private var lastSignal = DispatchTime(uptimeNanoseconds: 0)
     /// Rolling window of mono samples awaiting the next transform.
     nonisolated(unsafe) private var window = [Float](repeating: 0, count: Spectrum.fftSize)
     nonisolated(unsafe) private var windowFill = 0
@@ -121,7 +127,44 @@ final class SystemAudioMeter: ObservableObject {
         ofType: DSPSplitComplex.self
     )
 
+    private var outputDeviceListener: AudioObjectPropertyListenerBlock?
+    private var outputChangeTask: Task<Void, Never>?
+
     private init() {}
+
+    /// A process tap is bound to the output route it was built against. When
+    /// the default output changes — AirPods connecting, headphones unplugged —
+    /// it goes on delivering silence rather than following the audio, so the
+    /// graph is rebuilt for the new device.
+    private func observeOutputDeviceChanges() {
+        guard outputDeviceListener == nil else { return }
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.outputDeviceDidChange() }
+        }
+        guard AudioObjectAddPropertyListenerBlock(
+            AudioObjectID(kAudioObjectSystemObject), &address, DispatchQueue.main, listener
+        ) == noErr else { return }
+        outputDeviceListener = listener
+    }
+
+    private func outputDeviceDidChange() {
+        // A Bluetooth handoff reports several changes in quick succession;
+        // rebuild once it has settled.
+        outputChangeTask?.cancel()
+        outputChangeTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            guard let self, !Task.isCancelled, self.isCapturing, self.users > 0 else { return }
+            self.rebuildAttempts = 0
+            self.nextRebuildAfter = .distantPast
+            self.stop()
+            self.start()
+        }
+    }
 
     func acquire() {
         users += 1
@@ -172,10 +215,26 @@ final class SystemAudioMeter: ObservableObject {
         }
     }
 
+    /// Longer than the stall threshold: a quiet intro or a gap between songs
+    /// is real silence, and the rebuild it triggers is harmless but not free.
+    private static let silenceThreshold: TimeInterval = 3
+
     private func checkForStalledTap() {
         guard isCapturing, users > 0 else { return }
-        let idle = Double(DispatchTime.now().uptimeNanoseconds &- lastBuffer.uptimeNanoseconds) / 1_000_000_000
-        guard idle > Self.stallThreshold else { return }
+        let now = DispatchTime.now().uptimeNanoseconds
+        let idle = Double(now &- lastBuffer.uptimeNanoseconds) / 1_000_000_000
+        guard idle > Self.stallThreshold else {
+            let silent = Double(now &- lastSignal.uptimeNanoseconds) / 1_000_000_000
+            if silent > Self.silenceThreshold {
+                // Buffers are arriving but every one is empty while a track
+                // plays: most likely a tap left behind on the previous output.
+                rebuildWithBackoff()
+            } else {
+                rebuildAttempts = 0
+                nextRebuildAfter = .distantPast
+            }
+            return
+        }
 
         if isReceivingAudio {
             // Bars must go flat now. Continuing to show the last levels, or a
@@ -184,7 +243,10 @@ final class SystemAudioMeter: ObservableObject {
             hasDeliveredAudio = false
         }
         status = "No audio is playing through this Mac. If the track is on another device, there is nothing to capture."
+        rebuildWithBackoff()
+    }
 
+    private func rebuildWithBackoff() {
         guard Date() >= nextRebuildAfter else { return }
         rebuildAttempts += 1
         // 4s, 8s, 16s, then every 30s.
@@ -271,6 +333,8 @@ final class SystemAudioMeter: ObservableObject {
         }
         isCapturing = true
         lastBuffer = DispatchTime.now()
+        lastSignal = lastBuffer
+        observeOutputDeviceChanges()
         status = "Waveform follows outgoing system audio."
         startWatchdog()
     }
@@ -322,6 +386,8 @@ final class SystemAudioMeter: ObservableObject {
                 for frame in 0..<frames { mono[frame] = (mono[frame] + extraSamples[frame]) / 2 }
             }
         }
+
+        if vDSP.maximumMagnitude(mono) > 1e-5 { lastSignal = DispatchTime.now() }
 
         if frames >= Spectrum.fftSize {
             window.replaceSubrange(0..<Spectrum.fftSize, with: mono[(frames - Spectrum.fftSize)...])

@@ -42,7 +42,7 @@ struct MediaQuickPeekView: View {
                 if manager.showVisualizer {
                     MediaAudioVisualizer(
                         isPlaying: playback.isPlaying && !manager.isStalled,
-                        tint: manager.artworkTint,
+                        tint: pillTint,
                         barCount: 3,
                         maxBarHeight: 10,
                         barWidth: 2,
@@ -54,6 +54,15 @@ struct MediaQuickPeekView: View {
             .padding(.vertical, 5)
             .fixedSize()
         }
+    }
+
+    /// On macOS 26 this view sits on Liquid Glass, which turns light over a
+    /// bright page; the artwork tint is tuned for black and would vanish there.
+    private var pillTint: Color {
+        if #available(macOS 26.0, *) {
+            return MediaArtworkColor.glassSafe(manager.artworkTint)
+        }
+        return manager.artworkTint
     }
 
     @ViewBuilder
