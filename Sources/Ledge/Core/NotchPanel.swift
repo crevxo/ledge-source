@@ -242,10 +242,12 @@ final class NotchController: NSObject {
         let visibleSize = CGSize(
             width: isOpen
                 ? max(openSize.width, viewModel.closedSize.width) + framePadding * 2
-                : viewModel.closedSize.width + bubbleReserve * 2 + 24,
+                // At least wide enough for the song-change pill below the notch.
+                : max(viewModel.closedSize.width + bubbleReserve * 2 + 24, 360),
             height: isOpen
                 ? openSize.height + framePadding
-                : viewModel.closedSize.height + 8
+                // Tall enough for the song-change pill plus its 6 pt gap.
+                : viewModel.closedSize.height + 48
         )
         let size = CGSize(width: visibleSize.width, height: visibleSize.height + topMargin)
         let frame = CGRect(

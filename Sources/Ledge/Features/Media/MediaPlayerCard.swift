@@ -131,23 +131,14 @@ struct MediaPlayerCard: View {
 
     private func sourceRow(_ playback: MediaPlaybackState) -> some View {
         HStack(spacing: 5) {
-            // Tapping the source opens the app, as tapping an activity does on
-            // iPhone.
-            Button { AppLauncher.activate(bundleID: playback.bundleIdentifier) } label: {
-                HStack(spacing: 5) {
-                    if let icon = manager.sourceAppIcon {
-                        Image(nsImage: icon)
-                            .resizable()
-                            .frame(width: 14, height: 14)
-                    }
-                    Text(playback.appName ?? playback.bundleIdentifier ?? "Now Playing")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.45))
-                }
-                .contentShape(Rectangle())
+            if let icon = manager.sourceAppIcon {
+                Image(nsImage: icon)
+                    .resizable()
+                    .frame(width: 14, height: 14)
             }
-            .buttonStyle(.ledgePlain)
-            .help("Open \(playback.appName ?? "the app")")
+            Text(playback.appName ?? playback.bundleIdentifier ?? "Now Playing")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.white.opacity(0.45))
             if manager.usingScriptFallback {
                 Text("script")
                     .font(.system(size: 8, weight: .semibold))
@@ -163,9 +154,9 @@ struct MediaPlayerCard: View {
                     isStalled: manager.isStalled,
                     tint: manager.artworkTint,
                     barCount: 4,
-                    maxBarHeight: 11,
-                    barWidth: 2,
-                    spacing: 2
+                    maxBarHeight: 14,
+                    barWidth: 2.5,
+                    spacing: 2.5
                 )
             }
         }

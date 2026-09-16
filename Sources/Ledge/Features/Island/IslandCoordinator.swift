@@ -63,7 +63,10 @@ enum IslandPresentation: Equatable {
         case .idle: return 0
         case .compact(let activity):
             switch activity {
-            case .nowPlaying, .transfers: return IslandMetrics.compactWing
+            case .nowPlaying: return IslandMetrics.compactWing
+            // Icon and progress ring each need a little more than the music
+            // wing, which is sized to its artwork.
+            case .transfers: return 46
             case .capture: return IslandMetrics.timerWing
             }
         case .alert(let alert):
@@ -109,8 +112,10 @@ final class IslandCoordinator: ObservableObject {
     var primary: IslandActivity? { activities.first }
     var secondary: IslandActivity? { activities.count > 1 ? activities[1] : nil }
 
+    /// Alerts take the island over only in the notch style; as glass pills they
+    /// appear below it while the wings keep showing the ongoing activity.
     var presentation: IslandPresentation {
-        if let alert { return .alert(alert) }
+        if let alert, settings.alertStyle == .notch { return .alert(alert) }
         if let primary { return .compact(primary) }
         return .idle
     }
@@ -227,6 +232,9 @@ final class IslandCoordinator: ObservableObject {
         var next: [IslandActivity] = []
         let music = MusicManager.shared
         if settings.wrapAroundNotch, settings.mediaLiveActivity, music.mediaEnabled,
+           // The song-change pill below the notch announces a new track; the
+           // wings step aside while it is up rather than say it twice.
+           !music.showQuickPeek,
            let playback = music.playback, playback.hasContent, playback.isPlaying {
             next.append(.nowPlaying)
         }

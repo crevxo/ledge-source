@@ -17,6 +17,15 @@ struct NotchRootView: View {
         VStack(spacing: 0) {
             notch
                 .overlay(alignment: .topTrailing) { minimalBubble }
+                // Above the pill strip so a pill sliding upward passes behind
+                // the cutout instead of over it.
+                .zIndex(1)
+            if vm.state == .closed {
+                IslandPillStrip()
+                    .padding(.top, 6)
+                    .transition(.opacity)
+                    .zIndex(0)
+            }
             Spacer(minLength: 0)
         }
         // Match the panel's offscreen render margin. The clipped shape begins

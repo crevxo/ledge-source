@@ -539,6 +539,12 @@ final class MusicManager: ObservableObject {
         }
     }
 
+    /// Development only, via the debug channel: replays the song-change peek
+    /// for the current track so it can be inspected without skipping.
+    func debugReplayQuickPeek() {
+        maybeTriggerQuickPeek(previous: nil, current: playback.map { var state = $0; state.isPlaying = true; return state })
+    }
+
     // MARK: Controls
 
     func togglePlayPause() {

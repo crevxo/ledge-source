@@ -225,6 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if command.hasPrefix("island:") {
             let island = IslandCoordinator.shared
             switch command.dropFirst("island:".count) {
+            case "peek": MusicManager.shared.debugReplayQuickPeek()
             case "caps": island.debugPresent(.capsLock(true), for: 3)
             case "battery": island.debugPresent(.battery(.pluggedIn(percentage: 64)), for: 3)
             case "lowpower": island.debugPresent(.battery(.lowPowerModeChanged(enabled: true)), for: 3)
@@ -238,7 +239,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     id: ObjectIdentifier(island), kind: .download, name: "Ledge-2.0.dmg", fileURL: nil,
                     fractionCompleted: 1, completedBytes: 4_400_000, totalBytes: 4_400_000, secondsRemaining: nil
                 )), for: 3)
-            case "track": island.debugPresent(.trackChange, for: 3)
             default: break
             }
         } else if command == "close" {

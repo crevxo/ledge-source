@@ -222,6 +222,23 @@ struct LiveActivitySettingsView: View {
                 .foregroundStyle(.secondary)
         }
 
+        Section {
+            HStack(spacing: 14) {
+                ForEach(SettingsStore.AlertStyle.allCases) { style in
+                    AlertStylePreview(style: style, isSelected: settings.alertStyle == style)
+                        .onTapGesture { settings.alertStyle = style }
+                }
+            }
+            .padding(.vertical, 4)
+        } header: {
+            Text("Alerts")
+        } footer: {
+            Text("Song changes, charging, Bluetooth, volume and brightness, Caps Lock and finished downloads appear this way.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .disabled(!settings.liveActivitiesEnabled)
+
         Section("Now playing") {
             Toggle("Show music in the island", isOn: $settings.wrapAroundNotch)
             Toggle("Announce track changes", isOn: $settings.mediaLiveActivity)
@@ -245,5 +262,61 @@ struct LiveActivitySettingsView: View {
     var body: some View {
         Form { sections }
             .formStyle(.grouped)
+    }
+}
+
+/// A small picture of each alert style, over a wallpaper-like gradient so the
+/// glass reads as glass. Clicking one selects it.
+private struct AlertStylePreview: View {
+    let style: SettingsStore.AlertStyle
+    let isSelected: Bool
+
+    var body: some View {
+        VStack(spacing: 6) {
+            ZStack(alignment: .top) {
+                LinearGradient(colors: [Color(red: 0.95, green: 0.62, blue: 0.45), Color(red: 0.42, green: 0.36, blue: 0.78)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                Rectangle().fill(.black).frame(height: 14)
+                switch style {
+                case .pill:
+                    VStack(spacing: 5) {
+                        UnevenRoundedRectangle(bottomLeadingRadius: 6, bottomTrailingRadius: 6)
+                            .fill(.black)
+                            .frame(width: 58, height: 17)
+                        HStack(spacing: 4) {
+                            Image(systemName: "battery.100").font(.system(size: 8, weight: .semibold))
+                            Text("Charging")
+                        }
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .foregroundStyle(.green)
+                        .padding(.horizontal, 9)
+                        .frame(height: 19)
+                        .notchPillSurface()
+                    }
+                case .notch:
+                    HStack(spacing: 0) {
+                        Text("Charging").foregroundStyle(.green)
+                        Spacer(minLength: 0)
+                        Text("80%").foregroundStyle(.white)
+                    }
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .padding(.horizontal, 10)
+                    .frame(width: 148, height: 17)
+                    .background(UnevenRoundedRectangle(bottomLeadingRadius: 7, bottomTrailingRadius: 7).fill(.black))
+                }
+            }
+            .frame(width: 178, height: 74)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(isSelected ? Color.accentColor : Color.secondary.opacity(0.3), lineWidth: isSelected ? 2.5 : 1)
+            )
+            .environment(\.colorScheme, .dark)
+            Label(style == .pill ? "Glass pill" : "In the notch",
+                  systemImage: isSelected ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 12))
+                .foregroundStyle(isSelected ? .primary : .secondary)
+        }
+        .contentShape(Rectangle())
     }
 }

@@ -56,7 +56,6 @@ final class IslandTests: XCTestCase {
             .compact(.nowPlaying),
             .alert(.capsLock(true)),
             .alert(.hud),
-            .alert(.trackChange),
         ]
         for presentation in presentations {
             XCTAssertGreaterThanOrEqual(presentation.wingWidth,

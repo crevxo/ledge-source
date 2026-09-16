@@ -59,6 +59,14 @@ final class SettingsStore: ObservableObject {
     /// Downloads, AirDrops and Finder copies arriving in Downloads.
     @AppStorage("island.transfers") var transferActivity = true { willSet { objectWillChange.send() } }
     @AppStorage("island.capsLock") var capsLockAlerts = true { willSet { objectWillChange.send() } }
+    /// How brief alerts appear: glass pills below the notch, or inside it.
+    @AppStorage("island.alertStyle") var alertStyle: AlertStyle = .pill { willSet { objectWillChange.send() } }
+
+    enum AlertStyle: String, CaseIterable, Identifiable {
+        case pill
+        case notch
+        var id: String { rawValue }
+    }
 
     // MARK: HUD replacement
     @AppStorage("replaceSystemHUD") var replaceSystemHUD = false { willSet { objectWillChange.send() } }

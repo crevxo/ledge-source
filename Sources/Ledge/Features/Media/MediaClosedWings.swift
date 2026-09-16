@@ -10,15 +10,13 @@ enum ClosedMediaWingMetrics {
     /// content has a genuine black border at the straight side of the shape.
     static let flareInset: CGFloat = 6
     static let visibleOuterPadding: CGFloat = 6
-    static let width: CGFloat = 46
-    static let artworkSize: CGFloat = 22
-    static let artworkOuterInset: CGFloat = 14
-    static let artworkInnerInset: CGFloat = 10
-    /// Four 3 pt bars with 3 pt gaps.
-    static let waveformWidth: CGFloat = 21
-    static let waveformHeight: CGFloat = 20
-    static let waveformInnerInset: CGFloat = 9
-    static let waveformOuterInset: CGFloat = 16
+    static let width: CGFloat = 38
+    static let artworkSize: CGFloat = 20
+    static let artworkOuterInset: CGFloat = 12
+    static let artworkInnerInset: CGFloat = 6
+    static let waveformWidth: CGFloat = 18
+    static let waveformInnerInset: CGFloat = 8
+    static let waveformOuterInset: CGFloat = 12
 }
 
 /// Compact artwork thumbnail for the left wing of the closed notch.
@@ -93,18 +91,18 @@ struct MediaClosedWingRight: View {
                         isStalled: manager.isStalled,
                         tint: manager.artworkTint,
                         barCount: 4,
-                        maxBarHeight: ClosedMediaWingMetrics.waveformHeight,
-                        barWidth: 3,
-                        spacing: 3
+                        maxBarHeight: 13,
+                        barWidth: 2.5,
+                        spacing: 2.5
                     )
                 } else {
                     MediaAudioVisualizer(
                         isPlaying: !manager.isStalled,
                         tint: manager.artworkTint,
                         barCount: 4,
-                        maxBarHeight: ClosedMediaWingMetrics.waveformHeight,
-                        barWidth: 3,
-                        spacing: 3
+                        maxBarHeight: 13,
+                        barWidth: 2.5,
+                        spacing: 2.5
                     )
                 }
             }
@@ -112,7 +110,7 @@ struct MediaClosedWingRight: View {
             // artwork; its bars are narrower, so it receives a fixed canvas
             // before the symmetrical wing insets are applied.
             .frame(width: ClosedMediaWingMetrics.waveformWidth,
-                   height: ClosedMediaWingMetrics.waveformHeight,
+                   height: 13,
                    alignment: .center)
             .padding(.leading, ClosedMediaWingMetrics.waveformInnerInset)
             .padding(.trailing, ClosedMediaWingMetrics.waveformOuterInset)
