@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// Root SwiftUI view hosted in the notch panel. Draws the morphing notch shape
 /// and switches between the closed sliver and the open hub.
@@ -173,26 +172,6 @@ struct NotchRootView: View {
             }
             Divider()
             Button("Quit Ledge") { NSApp.terminate(nil) }
-        }
-        .onDrop(
-            of: [.fileURL, .url, .utf8PlainText, .plainText, .data],
-            isTargeted: Binding(
-                get: { vm.isDropTargeted },
-                set: { targeted in
-                    vm.isDropTargeted = targeted
-                    if targeted, vm.state == .closed {
-                        vm.open(tab: .shelf)
-                    } else if !targeted, vm.state == .open {
-                        // Aborted drag: hover events don't fire during drags, so
-                        // schedule a close; an actual drop re-opens and cancels it.
-                        vm.close(after: 1.2)
-                    }
-                }
-            )
-        ) { providers in
-            ShelfStore.shared.ingest(providers)
-            vm.open(tab: .shelf)
-            return true
         }
     }
 

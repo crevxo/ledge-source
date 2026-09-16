@@ -6,30 +6,11 @@ enum NotchState: Equatable {
     case open
 }
 
-enum NotchTab: String, CaseIterable, Identifiable {
-    case home = "Home"
-    case shelf = "Shelf"
-    case tools = "Tools"
-
-    var id: String { rawValue }
-
-    var systemImage: String {
-        switch self {
-        case .home: return "play.circle"
-        case .shelf: return "tray.full"
-        case .tools: return "wrench.and.screwdriver"
-        }
-    }
-}
-
 @MainActor
 final class NotchViewModel: ObservableObject {
     @Published var state: NotchState = .closed
-    @Published var tab: NotchTab = .home
     @Published var geometry: NotchGeometry
     @Published var isHoveringClosedNotch = false
-    /// Set while a drag-and-drop is hovering anywhere near the notch; forces the shelf open.
-    @Published var isDropTargeted = false
     /// Pin/lock: while true the open notch never auto-closes.
     @Published var isPinned = false
     /// Set while the user is dragging a resize grip. Holds the size being
@@ -85,9 +66,8 @@ final class NotchViewModel: ObservableObject {
     static let openAnimation = Animation.spring(response: 0.38, dampingFraction: 0.8)
     static let closeAnimation = Animation.spring(response: 0.32, dampingFraction: 0.9)
 
-    func open(tab: NotchTab? = nil) {
+    func open() {
         closeTask?.cancel()
-        if let tab { self.tab = tab }
         guard state != .open else { return }
         // The containing NSPanel must widen before the surface can animate.
         // Animating this state mutation also animates the hosting view's local
@@ -173,14 +153,13 @@ final class NotchViewModel: ObservableObject {
 
     /// Called when the pointer leaves the open notch entirely.
     func mouseExitedOpenNotch() {
-        guard state == .open, !isDropTargeted, !isPinned, !isResizing else { return }
+        guard state == .open, !isPinned, !isResizing else { return }
         closeTask?.cancel()
         let delay = max(0, settings.closeDelay)
         closeTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             guard let self, !Task.isCancelled,
                   self.state == .open,
-                  !self.isDropTargeted,
                   !self.isPinned,
                   !self.isResizing else { return }
             // The view changes size and identity during the notch morph, which

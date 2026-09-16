@@ -6,7 +6,6 @@ struct ClosedNotchView: View {
     @EnvironmentObject var vm: NotchViewModel
     @EnvironmentObject var settings: SettingsStore
     @ObservedObject private var music = MusicManager.shared
-    @ObservedObject private var timers = TimerManager.shared
 
     var body: some View {
         HStack(spacing: 0) {
@@ -25,7 +24,7 @@ struct ClosedNotchView: View {
                 .clipped()
         }
         .frame(height: vm.geometry.notchSize.height)
-        .background(WingWidthReader(showsTimer: showsTimerWing))
+        .background(WingWidthReader())
         .onPreferenceChange(WingWidthPreferenceKey.self) { measured in
             // Never while opening. This view is being torn down as the notch
             // expands, and a stray 0 here collapses the shape to the bare
@@ -48,30 +47,14 @@ struct ClosedNotchView: View {
         }
     }
 
-    /// A running countdown takes the left wing on its own when nothing is
-    /// playing, and yields to artwork when something is.
     @ViewBuilder
     private var leftWing: some View {
-        if showsMediaWings {
-            MediaClosedWingLeft()
-        } else if showsTimerWing {
-            TimerClosedWing()
-        }
+        if showsMediaWings { MediaClosedWingLeft() }
     }
 
     @ViewBuilder
     private var rightWing: some View {
-        if showsMediaWings, showsTimerWing {
-            // Both live: the countdown is the one with a deadline, so it wins
-            // the side that would otherwise hold the visualiser.
-            TimerClosedWing()
-        } else if showsMediaWings {
-            MediaClosedWingRight()
-        }
-    }
-
-    private var showsTimerWing: Bool {
-        settings.liveActivitiesEnabled && settings.timerLiveActivity && timers.isCountdownActive
+        if showsMediaWings { MediaClosedWingRight() }
     }
 
     private var showsMediaWings: Bool {
@@ -95,7 +78,7 @@ struct ClosedNotchView: View {
     /// take over. Running both at once says the same thing twice.
     private var wantsWings: Bool {
         guard settings.liveActivitiesEnabled, settings.wrapAroundNotch else { return false }
-        return showsMediaWings || showsTimerWing
+        return showsMediaWings
     }
 }
 
@@ -110,8 +93,6 @@ struct WingWidthPreferenceKey: PreferenceKey {
 }
 
 private struct WingWidthReader: View {
-    var showsTimer: Bool
-
     var body: some View {
         // Deliberately NOT the real wing views. `.hidden()` does not stop
         // `onAppear` or a `TimelineView`, so measuring with live views ran a
@@ -119,7 +100,7 @@ private struct WingWidthReader: View {
         // fixed by their own layout constants, so it can simply be computed.
         Color.clear
             .preference(key: WingWidthPreferenceKey.self,
-                        value: showsTimer ? max(Self.naturalWidth, Self.timerWidth) : Self.naturalWidth)
+                        value: Self.naturalWidth)
             .allowsHitTesting(false)
     }
 
@@ -127,10 +108,6 @@ private struct WingWidthReader: View {
     /// outer clearance for the curved bezel flare and inner clearance for the
     /// physical cutout. Keep this tied to `MediaClosedWingLeft` / Right.
     static let naturalWidth: CGFloat = ClosedMediaWingMetrics.width
-
-    /// Ring (14) + gap (5) + "88:88" at 12pt rounded monospaced (~38) inside
-    /// 8pt padding per side. Keep in step with `TimerClosedWing`.
-    static let timerWidth: CGFloat = 14 + 5 + 38 + 16
 }
 
 /// Activity strip below the physical notch. Time-bounded system events and HUD

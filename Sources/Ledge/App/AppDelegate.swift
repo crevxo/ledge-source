@@ -9,20 +9,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var settingsWindow: NSWindow?
     private var toggleHotKey: GlobalHotKey?
-    private var commandPaletteHotKey: GlobalHotKey?
     private var cancellables: Set<AnyCancellable> = []
     private var featureSyncScheduled = false
-    private var appliedOptionalFeatureState: OptionalFeatureState?
     private var appliedBluetoothWanted: Bool?
-
-    private struct OptionalFeatureState: Equatable {
-        let clipboard: Bool
-        let weather: Bool
-        let dragToShelf: Bool
-        let watchScreenshots: Bool
-        let watchDownloads: Bool
-        let systemStats: Bool
-    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -36,16 +25,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let flag = ProcessInfo.processInfo.arguments.firstIndex(of: "--snapshot"),
            ProcessInfo.processInfo.arguments.indices.contains(flag + 1) {
             let path = ProcessInfo.processInfo.arguments[flag + 1]
-            let requestedTab = ProcessInfo.processInfo.arguments.firstIndex(of: "--snapshot-tab")
-                .flatMap { index in ProcessInfo.processInfo.arguments.indices.contains(index + 1) ? ProcessInfo.processInfo.arguments[index + 1] : nil }
-                ?? NotchTab.home.rawValue
-            if let toolIndex = ProcessInfo.processInfo.arguments.firstIndex(of: "--snapshot-tool"),
-               ProcessInfo.processInfo.arguments.indices.contains(toolIndex + 1) {
-                UserDefaults.standard.set(ProcessInfo.processInfo.arguments[toolIndex + 1], forKey: "tools.selectedPane")
-            }
             let captureClosed = ProcessInfo.processInfo.arguments.contains("--snapshot-closed")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-                if !captureClosed { self?.handleDebugCommand("open:\(requestedTab)") }
+                if !captureClosed { self?.handleDebugCommand("open") }
                 DispatchQueue.main.asyncAfter(deadline: .now() + (captureClosed ? 1.2 : 1.1)) { [weak self] in
                     self?.handleDebugCommand("snapshot:\(path)")
                 }
@@ -87,31 +69,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func applicationWillTerminate(_ notification: Notification) {
-        ClipboardStore.shared.stop()
-        WeatherManager.shared.stop()
-        SystemStatsManager.shared.stop()
-        DragDetector.shared.stop()
-        ShelfAutomationManager.shared.stop()
-        KeepAwakeManager.shared.stop()
-        ShelfStore.shared.handleAppWillTerminate()
-        NotesStore.shared.flush()
-    }
-
     // MARK: Managers
 
     private func startManagers() {
         MusicManager.shared.start()
-        CalendarManager.shared.start()
         BatteryMonitor.shared.start()
-        _ = ShelfStore.shared
-        _ = TodosStore.shared
-        _ = TimerManager.shared
-        ShortcutsManager.shared.refresh()
         LyricsManager.shared.startPrefetching()
         UpdateManager.shared.checkAutomaticallyIfNeeded()
-
-        applyOptionalFeatureState()
 
         HUDVolumeManager.shared.start()
         HUDBrightnessManager.shared.start()
@@ -137,22 +101,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func wireIntegrations() {
-        // Drag a file toward the notch → open the shelf on the pointer's screen.
-        DragDetector.shared.onDragNearNotch = { [weak self] in
-            Task { @MainActor [weak self] in
-                self?.controllerUnderMouse()?.viewModel.open(tab: .shelf)
-            }
-        }
-
-        // Timer completion → open the tools tab on the Timers pane.
-        TimerManager.shared.onCountdownFinished = { [weak self] in
-            Task { @MainActor [weak self] in
-                UserDefaults.standard.set(OpenNotchView.ToolPane.timers.rawValue,
-                                          forKey: "tools.selectedPane")
-                self?.primaryController()?.viewModel.open(tab: .tools)
-            }
-        }
-
         // Display-related settings → rebuild the notch panels. objectWillChange
         // fires in willSet, so hop a runloop before reading, and only rebuild on
         // an actual change (slider drags fire this constantly).
@@ -203,16 +151,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if toggleHotKey == nil {
             NSLog("Ledge: global hotkey ⌥⌘N registration failed (conflict with another app?)")
         }
-        commandPaletteHotKey = GlobalHotKey(
-            keyCode: UInt32(kVK_ANSI_K),
-            modifiers: UInt32(controlKey | optionKey),
-            id: 2
-        ) { [weak self] in
-            self?.showCommandPalette()
-        }
-        if commandPaletteHotKey == nil {
-            NSLog("Ledge: command palette hotkey ⌃⌥K registration failed")
-        }
     }
 
     private func scheduleFeatureStateSync() {
@@ -223,7 +161,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.featureSyncScheduled = false
             MediaPayloadLog.refreshEnabled()
             self.applyBluetoothFeatureState()
-            self.applyOptionalFeatureState()
         }
     }
 
@@ -232,42 +169,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard wanted != appliedBluetoothWanted else { return }
         appliedBluetoothWanted = wanted
         wanted ? BluetoothMonitor.shared.start() : BluetoothMonitor.shared.stop()
-    }
-
-    private func applyOptionalFeatureState() {
-        let settings = SettingsStore.shared
-        let state = OptionalFeatureState(
-            clipboard: settings.clipboardHistoryEnabled,
-            weather: settings.weatherEnabled,
-            dragToShelf: UserDefaults.standard.bool(forKey: ShelfSettingsKeys.autoOpenOnDrag),
-            watchScreenshots: settings.watchScreenshots,
-            watchDownloads: settings.watchDownloads,
-            systemStats: settings.systemStatsEnabled
-        )
-        let previous = appliedOptionalFeatureState
-        guard state != previous else { return }
-        appliedOptionalFeatureState = state
-
-        if previous == nil || previous?.clipboard != state.clipboard {
-            state.clipboard ? ClipboardStore.shared.start() : ClipboardStore.shared.stop()
-        }
-        if previous == nil || previous?.weather != state.weather {
-            state.weather ? WeatherManager.shared.start() : WeatherManager.shared.stop()
-        }
-        if previous == nil || previous?.dragToShelf != state.dragToShelf {
-            state.dragToShelf ? DragDetector.shared.start() : DragDetector.shared.stop()
-        }
-        if previous == nil
-            || previous?.watchScreenshots != state.watchScreenshots
-            || previous?.watchDownloads != state.watchDownloads {
-            ShelfAutomationManager.shared.configure(
-                screenshots: state.watchScreenshots,
-                downloads: state.watchDownloads
-            )
-        }
-        if (previous == nil || previous?.systemStats != state.systemStats), !state.systemStats {
-            SystemStatsManager.shared.stop()
-        }
     }
 
     // MARK: Controllers
@@ -290,12 +191,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         controllers = screens.map { screen in
             let controller = NotchController(screen: screen, settings: settings)
-            controller.viewModel.tab = NotchTab(rawValue: settings.defaultTabRaw) ?? .home
-            controller.viewModel.onStateChange = { state in
-                if state == .closed {
-                    MirrorManager.shared.notchDidClose()
-                }
-            }
             return controller
         }
     }
@@ -305,7 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Local-only automation channel for development, gated behind
     /// `defaults write com.santiago.ledge debug.remoteControl -bool YES`.
     /// Commands (posted as the distributed notification's object string):
-    /// "open", "open:Home|Shelf|Tools", "close", "snapshot:/path.png".
+    /// "open", "close", "snapshot:/path.png".
     private func setupDebugChannel() {
         #if !DEBUG
         guard UserDefaults.standard.bool(forKey: "debug.remoteControl") else { return }
@@ -326,9 +221,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let controller = controllers.first else { return }
         if command == "open" {
             controller.viewModel.open()
-        } else if command.hasPrefix("open:") {
-            let raw = String(command.dropFirst("open:".count))
-            controller.viewModel.open(tab: NotchTab(rawValue: raw))
         } else if command == "close" {
             controller.viewModel.close()
         } else if command.hasPrefix("snapshot:") {
@@ -398,37 +290,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func controllerUnderMouse() -> NotchController? {
         let mouse = NSEvent.mouseLocation
         return controllers.first { $0.viewModel.geometry.screenFrame.contains(mouse) } ?? controllers.first
-    }
-
-    private func showCommandPalette() {
-        let openTool: (OpenNotchView.ToolPane) -> Void = { [weak self] pane in
-            UserDefaults.standard.set(pane.rawValue, forKey: "tools.selectedPane")
-            self?.primaryController()?.viewModel.open(tab: .tools)
-        }
-        var commands: [LedgeCommand] = [
-            .init(id: "home", title: "Open Home", subtitle: "Now Playing and calendar", systemImage: "house") { [weak self] in self?.primaryController()?.viewModel.open(tab: .home) },
-            .init(id: "shelf", title: "Open Shelf", subtitle: "Files, links, and text", systemImage: "tray.full") { [weak self] in self?.primaryController()?.viewModel.open(tab: .shelf) },
-            .init(id: "timer", title: "Start 5-minute timer", subtitle: "Verified countdown", systemImage: "timer") {
-                TimerManager.shared.configuredDuration = 5 * 60
-                TimerManager.shared.startCountdown()
-                // The Timers widget remembers its last mode, so a countdown
-                // started from here would otherwise land on the stopwatch.
-                UserDefaults.standard.set("timer", forKey: "timers.selectedMode")
-                openTool(.timers)
-            },
-            .init(id: "clipboard", title: "Open Clipboard", subtitle: "Search local clipboard history", systemImage: "doc.on.clipboard") { openTool(.clipboard) },
-            .init(id: "reminders", title: "Open Reminders", subtitle: "Apple Reminders", systemImage: "checklist") { openTool(.reminders) },
-            .init(id: "awake", title: KeepAwakeManager.shared.isActive ? "Turn Off Keep Awake" : "Keep Awake for 1 Hour", subtitle: "Uses a visible macOS power assertion", systemImage: "cup.and.saucer") {
-                KeepAwakeManager.shared.isActive ? KeepAwakeManager.shared.stop() : KeepAwakeManager.shared.start(for: 3600)
-            },
-            .init(id: "settings", title: "Open Settings", subtitle: "Configure Ledge", systemImage: "gear") { [weak self] in self?.openSettings() },
-        ]
-        commands += ShortcutsManager.shared.widgetShortcuts.prefix(20).map { shortcut in
-            LedgeCommand(id: "shortcut:\(shortcut.name)", title: shortcut.name, subtitle: "Run Apple Shortcut", systemImage: "sparkles") {
-                ShortcutsManager.shared.run(shortcut)
-            }
-        }
-        CommandPaletteController.shared.show(commands: commands)
     }
 
     // MARK: Status item & settings window

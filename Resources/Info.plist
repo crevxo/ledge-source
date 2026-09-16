@@ -42,18 +42,10 @@
 	<string>Ledge analyzes outgoing audio only while its real-time music waveform is visible. Audio is never stored.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Ledge shows a notch notification when Bluetooth devices connect or disconnect.</string>
-	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Ledge shows your upcoming events in the notch.</string>
-	<key>NSCameraUsageDescription</key>
-	<string>Ledge uses the camera for the notch mirror.</string>
 	<key>NSCameraUseContinuityCameraDeviceType</key>
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
-	<key>NSLocationUsageDescription</key>
-	<string>Ledge uses an approximate location only when you enable its optional weather tool.</string>
-	<key>NSRemindersFullAccessUsageDescription</key>
-	<string>Ledge shows and completes Apple Reminders only in its optional Reminders tool.</string>
 	<key>NSSupportsAutomaticTermination</key>
 	<false/>
 	<key>NSSupportsSuddenTermination</key>

@@ -4,55 +4,22 @@ import SwiftUI
 struct SettingsRootView: View {
     @EnvironmentObject var settings: SettingsStore
 
-    /// One flat, grouped list. Every screen is one click from here; three of
-    /// these used to sit behind a second row of segmented tabs inside another
-    /// pane, which is what made anything specific hard to find.
-    /// Eight panes, grouped. Six of the previous fifteen held one or two
-    /// controls each, so reaching a single toggle meant scanning a long list —
-    /// those are now sections inside the pane they belong to.
+    /// Four panes. Everything left in Ledge is either the player or something
+    /// that surfaces around the notch.
     enum Pane: String, CaseIterable, Identifiable {
         case general = "General"
         case appearance = "Appearance"
-        case layout = "Layout"
-
         case media = "Media"
-        case calendar = "Calendar"
-        case activities = "Activities"
-
-        case tools = "Tools"
-        case shelf = "Shelf"
+        case activities = "Live Activities"
 
         var id: String { rawValue }
-
-        enum Group: String, CaseIterable, Identifiable {
-            case notch = "Notch"
-            case content = "Content"
-            case features = "Features"
-            var id: String { rawValue }
-        }
-
-        var group: Group {
-            switch self {
-            case .general, .appearance, .layout: return .notch
-            case .media, .calendar, .activities: return .content
-            case .tools, .shelf: return .features
-            }
-        }
-
-        static func panes(in group: Group) -> [Pane] {
-            allCases.filter { $0.group == group }
-        }
 
         var systemImage: String {
             switch self {
             case .general: return "gear"
             case .appearance: return "paintbrush"
-            case .layout: return "square.grid.2x2"
             case .media: return "play.circle"
-            case .calendar: return "calendar"
             case .activities: return "bolt.badge.clock"
-            case .tools: return "wrench.and.screwdriver"
-            case .shelf: return "tray.full"
             }
         }
     }
@@ -61,15 +28,9 @@ struct SettingsRootView: View {
 
     var body: some View {
         HSplitView {
-            List(selection: $pane) {
-                ForEach(Pane.Group.allCases) { group in
-                    Section(group.rawValue) {
-                        ForEach(Pane.panes(in: group)) { item in
-                            Label(item.rawValue, systemImage: item.systemImage)
-                                .tag(item)
-                        }
-                    }
-                }
+            List(Pane.allCases, selection: $pane) { item in
+                Label(item.rawValue, systemImage: item.systemImage)
+                    .tag(item)
             }
             .listStyle(.sidebar)
             .frame(width: 196)
@@ -85,12 +46,8 @@ struct SettingsRootView: View {
         switch pane {
         case .general: GeneralSettingsView()
         case .appearance: AppearanceSettingsView()
-        case .layout: LayoutSettingsView()
         case .media: MediaSettingsView()
-        case .calendar: CalendarSettingsView()
         case .activities: ActivitiesSettingsView()
-        case .tools: ToolsSettingsView()
-        case .shelf: ShelfSettingsView()
         }
     }
 }
@@ -141,7 +98,6 @@ struct GeneralSettingsView: View {
                         settings.launchAtLogin = newValue
                     }
                 LabeledContent("Toggle shortcut", value: "⌥⌘N")
-                LabeledContent("Command palette", value: "⌃⌥K")
                 Button(role: .destructive) {
                     NSApp.terminate(nil)
                 } label: {
@@ -197,25 +153,6 @@ struct AppearanceSettingsView: View {
                 ColorPicker("Accent color", selection: colorBinding($settings.accentHex), supportsOpacity: false)
                 Toggle("Border glow", isOn: $settings.showBorderGlow)
             }
-            Section("Custom GIF") {
-                Toggle("Show in the open panel", isOn: $settings.customGIFEnabled)
-                    .disabled(settings.customGIFPath.isEmpty)
-                HStack {
-                    Text(settings.customGIFPath.isEmpty
-                         ? "No GIF selected"
-                         : URL(fileURLWithPath: settings.customGIFPath).lastPathComponent)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Spacer()
-                    Button("Choose…") { chooseGIF() }
-                    if !settings.customGIFPath.isEmpty {
-                        Button("Clear") {
-                            settings.customGIFEnabled = false
-                            settings.customGIFPath = ""
-                        }
-                    }
-                }
-            }
             Section("Notch fit") {
                 Text("macOS does not report the cutout's real size, so Ledge derives it. Nudge these if the closed notch does not sit flush on your Mac.")
                     .font(.caption)
@@ -259,138 +196,7 @@ struct AppearanceSettingsView: View {
         .formStyle(.grouped)
     }
 
-    private func chooseGIF() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.gif]
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        settings.customGIFPath = url.path
-        settings.customGIFEnabled = true
-    }
 }
-
-struct LayoutSettingsView: View {
-    @EnvironmentObject var settings: SettingsStore
-
-    private func tabBinding(_ tab: NotchTab) -> Binding<Bool> {
-        Binding(
-            get: {
-                settings.visibleTabsCSV
-                    .split(separator: ",")
-                    .map { $0.trimmingCharacters(in: .whitespaces) }
-                    .contains(tab.rawValue)
-            },
-            set: { visible in
-                var names = settings.visibleTabsCSV
-                    .split(separator: ",")
-                    .map { $0.trimmingCharacters(in: .whitespaces) }
-                    .filter { !$0.isEmpty }
-                if visible {
-                    if !names.contains(tab.rawValue) { names.append(tab.rawValue) }
-                } else {
-                    names.removeAll { $0 == tab.rawValue }
-                }
-                settings.visibleTabsCSV = names.joined(separator: ",")
-            }
-        )
-    }
-
-    private var orderedTools: [OpenNotchView.ToolPane] {
-        let saved = settings.visibleToolsCSV.split(separator: ",").compactMap {
-            OpenNotchView.ToolPane(rawValue: $0.trimmingCharacters(in: .whitespaces))
-        }
-        return saved + OpenNotchView.ToolPane.allCases.filter { !saved.contains($0) }
-    }
-
-    private func toolBinding(_ pane: OpenNotchView.ToolPane) -> Binding<Bool> {
-        Binding(
-            get: { settings.visibleToolsCSV.split(separator: ",").contains { $0.trimmingCharacters(in: .whitespaces) == pane.rawValue } },
-            set: { visible in
-                var panes = settings.visibleToolsCSV.split(separator: ",").compactMap {
-                    OpenNotchView.ToolPane(rawValue: $0.trimmingCharacters(in: .whitespaces))
-                }
-                if visible, !panes.contains(pane) { panes.append(pane) }
-                if !visible, panes.count > 1 { panes.removeAll { $0 == pane } }
-                settings.visibleToolsCSV = panes.map(\.rawValue).joined(separator: ",")
-            }
-        )
-    }
-
-    private func moveTool(_ pane: OpenNotchView.ToolPane, by offset: Int) {
-        var panes = settings.visibleToolsCSV.split(separator: ",").compactMap {
-            OpenNotchView.ToolPane(rawValue: $0.trimmingCharacters(in: .whitespaces))
-        }
-        guard let index = panes.firstIndex(of: pane) else { return }
-        let destination = index + offset
-        guard panes.indices.contains(destination) else { return }
-        panes.swapAt(index, destination)
-        settings.visibleToolsCSV = panes.map(\.rawValue).joined(separator: ",")
-    }
-
-    var body: some View {
-        Form {
-            Section("Tabs") {
-                ForEach(NotchTab.allCases) { tab in
-                    Toggle(tab.rawValue, isOn: tabBinding(tab))
-                        .disabled(tab == .home)
-                }
-                Picker("Default tab", selection: $settings.defaultTabRaw) {
-                    ForEach(NotchTab.allCases) { tab in
-                        Text(tab.rawValue).tag(tab.rawValue)
-                    }
-                }
-            }
-            Section("Home tab") {
-                Toggle("Show the media player", isOn: $settings.homeShowsMedia)
-                Picker("Side panel", selection: $settings.homeSidePanel) {
-                    ForEach(OpenNotchView.HomePanel.allCases) { panel in
-                        Text(panel.rawValue).tag(panel.rawValue)
-                    }
-                }
-                if let warning = homeSideWarning {
-                    Label(warning, systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                } else {
-                    Text(settings.homeShowsMedia
-                         ? "The side panel sits beside the player. It hides itself automatically when the nook is too narrow for both."
-                         : "With the player off, the side panel fills the whole Home tab.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Section("Tools") {
-                ForEach(orderedTools) { pane in
-                    HStack {
-                        Toggle(pane.rawValue, isOn: toolBinding(pane))
-                        Spacer()
-                        Button { moveTool(pane, by: -1) } label: {
-                            Image(systemName: "chevron.up")
-                        }
-                        .buttonStyle(.borderless)
-                        Button { moveTool(pane, by: 1) } label: {
-                            Image(systemName: "chevron.down")
-                        }
-                        .buttonStyle(.borderless)
-                    }
-                }
-            }
-        }
-        .formStyle(.grouped)
-    }
-
-    /// Warn instead of letting the panel silently vanish at the current width.
-    private var homeSideWarning: String? {
-        guard settings.homeShowsMedia,
-              let panel = OpenNotchView.HomePanel(rawValue: settings.homeSidePanel),
-              panel != .none else { return nil }
-        let required = panel.minimumNookWidth
-        guard max(480, settings.openWidth) < required else { return nil }
-        return "\(panel.rawValue) needs a nook at least \(Int(required)) pt wide to sit beside the player. Widen it under Look & Layout, or turn the player off."
-    }
-}
-
 
 /// Live activities, plus the two system surfaces that also appear in the notch.
 struct ActivitiesSettingsView: View {
@@ -399,22 +205,6 @@ struct ActivitiesSettingsView: View {
             LiveActivitySettingsView().sections
             HUDSettingsView().sections
             SystemEventsSettingsView().sections
-        }
-        .formStyle(.grouped)
-    }
-}
-
-/// Every tool's settings on one page. Each was previously its own sidebar entry
-/// holding one or two controls.
-struct ToolsSettingsView: View {
-    var body: some View {
-        Form {
-            TimersSettingsView().sections
-            NotesSettingsView().sections
-            TodosSettingsView().sections
-            ShortcutsSettingsView().sections
-            MirrorSettingsView().sections
-            UtilitiesSettingsView().sections
         }
         .formStyle(.grouped)
     }
@@ -440,8 +230,6 @@ struct LiveActivitySettingsView: View {
         Section("Other activity") {
             Toggle("Show activity banners", isOn: $settings.liveActivitiesEnabled)
             Toggle("Battery & charging", isOn: $settings.batteryLiveActivity)
-                .disabled(!settings.liveActivitiesEnabled)
-            Toggle("Running countdown", isOn: $settings.timerLiveActivity)
                 .disabled(!settings.liveActivitiesEnabled)
             Text("Banners appear below the notch briefly and never occupy menu-bar space.")
                 .font(.caption)

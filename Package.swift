@@ -15,16 +15,9 @@ let package = Package(
             ],
             path: "Sources/Ledge",
             exclude: [
-                "Features/CalendarWidget/INTEGRATION.md",
                 "Features/HUD/INTEGRATION.md",
                 "Features/Media/INTEGRATION.md",
-                "Features/Mirror/INTEGRATION.md",
-                "Features/Notes/INTEGRATION.md",
-                "Features/Shelf/INTEGRATION.md",
-                "Features/ShortcutsRunner/INTEGRATION.md",
-                "Features/SystemEvents/INTEGRATION.md",
-                "Features/Timers/INTEGRATION.md",
-                "Features/Todos/INTEGRATION.md"
+                "Features/SystemEvents/INTEGRATION.md"
             ],
             resources: [
                 .copy("Resources/Adapters")

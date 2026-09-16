@@ -122,7 +122,7 @@ final class LyricsManager: ObservableObject {
     // Kept on disk so replaying a song is instant across launches, and evicted
     // oldest-first (a dictionary has no insertion order to rely on).
 
-    private static let cacheURL = ShelfLocations.supportDirectory
+    private static let cacheURL = AppSupport.directory
         .appendingPathComponent("Lyrics", isDirectory: true)
         .appendingPathComponent("cache.json")
 
