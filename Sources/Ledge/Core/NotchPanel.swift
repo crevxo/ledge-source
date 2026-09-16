@@ -28,6 +28,7 @@ final class NotchController: NSObject {
     private var stateCancellable: AnyCancellable?
     private var resizeCancellable: AnyCancellable?
     private var wingWidthCancellable: AnyCancellable?
+    private var lastWingWidth: CGFloat = 0
     private var lastGestureAt = Date.distantPast
 
     /// Margin around the open content so shadows aren't clipped.
@@ -137,16 +138,24 @@ final class NotchController: NSObject {
                 }
             }
 
-        // Media wings fit inside the normal closed window reserve, but the
-        // wider timer wing can exceed it. Follow the settled wing width so the
-        // curved outer edge is never clipped by the NSWindow itself.
+        // The closed window is sized to the island, and alerts widen it. Follow
+        // the wing width so the curved outer edge is never clipped by the
+        // NSWindow itself.
         wingWidthCancellable = viewModel.$wingWidth
             .removeDuplicates()
             .dropFirst()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                // @Published emits in willSet; read `closedSize` next turn.
-                DispatchQueue.main.async { [weak self] in
+            .sink { [weak self] newWidth in
+                guard let self else { return }
+                // Compared against the last width seen here, not the model:
+                // after the hop to the main queue the model already holds the
+                // new value, so it could never look like a shrink.
+                defer { self.lastWingWidth = newWidth }
+                // Growing: widen the window first so the morph is never clipped.
+                // Shrinking: wait for the shape to finish collapsing inside the
+                // wider window, or its outer edges are cut off mid-animation.
+                let shrinking = newWidth < self.lastWingWidth
+                DispatchQueue.main.asyncAfter(deadline: .now() + (shrinking ? 0.5 : 0)) { [weak self] in
                     guard let self, self.viewModel.state == .closed else { return }
                     self.applyFrame(for: .closed)
                 }
@@ -227,18 +236,16 @@ final class NotchController: NSObject {
         let topMargin = geometry.topEdgeRenderMargin
         lastAppliedOpenSize = openSize
         let isOpen = (state ?? viewModel.state) == .open
-        // Wide enough for the HUD pill ("Brightness" + bar) and the media peek.
-        let closedActivityWidth: CGFloat = 360
-        // Tall enough for the media quick peek (artwork + two text lines +
-        // padding) plus the 6pt gap NotchRootView puts above the strip.
-        let closedActivityHeight: CGFloat = 48
+        // Room on both sides for the minimal bubble that can sit beside the
+        // island. The window is centred, so reserving one side means both.
+        let bubbleReserve = IslandMetrics.bubbleGap + geometry.notchSize.height
         let visibleSize = CGSize(
             width: isOpen
                 ? max(openSize.width, viewModel.closedSize.width) + framePadding * 2
-                : max(viewModel.closedSize.width + 48, closedActivityWidth),
+                : viewModel.closedSize.width + bubbleReserve * 2 + 24,
             height: isOpen
                 ? openSize.height + framePadding
-                : viewModel.closedSize.height + closedActivityHeight
+                : viewModel.closedSize.height + 8
         )
         let size = CGSize(width: visibleSize.width, height: visibleSize.height + topMargin)
         let frame = CGRect(

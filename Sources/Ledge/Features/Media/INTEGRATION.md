@@ -7,7 +7,6 @@
 | `MediaPlayerCard` | Open notch, **Home tab** (pairs with the calendar peek). Flexible size; looks best ≥ 380 × 190 pt. Calls `MusicManager.shared.refreshSystemVolume()` on appear by itself. |
 | `MediaClosedWingLeft` | Closed-notch **left wing** (artwork thumbnail, 19 pt, rounded 4). Renders `EmptyView` when idle/disabled — gate `vm.wingWidth` on `MusicManager.shared.playback != nil && SettingsStore.shared.mediaLiveActivity`. |
 | `MediaClosedWingRight` | Closed-notch **right wing** (4-bar visualizer, tinted with artwork color, animates only while playing). Also renders nothing when idle. |
-| `MediaQuickPeekView` | Overlay next to / below the closed notch while `MusicManager.shared.showQuickPeek == true` (published; auto-clears after ~2.8 s on song change). Suggested transition: `.move(edge: .top).combined(with: .opacity)`. |
 | `MediaSettingsView` | Settings window tab/section ("Media"). |
 
 Reusable: `MediaAudioVisualizer(isPlaying:tint:barCount:maxBarHeight:barWidth:spacing:)`,
@@ -81,6 +80,6 @@ package.
   it re-probes every 10 s.
 - Playback position is extrapolated client-side from (elapsed, timestamp, rate) — no
   polling while the seek bar renders (`TimelineView`).
-- Wing/QuickPeek views observe `MusicManager.shared` directly; no wiring beyond placement.
+- Wing views observe `MusicManager.shared` directly. `showQuickPeek` drives the island's track-change alert through `IslandCoordinator`.
 - `SettingsStore.mediaLiveActivity` (Core) is the integrator-level live-activity gate;
   this module's `media.enabled` disables the whole widget including the open-notch card.

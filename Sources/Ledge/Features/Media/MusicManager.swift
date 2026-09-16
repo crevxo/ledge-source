@@ -55,8 +55,8 @@ final class MusicManager: ObservableObject {
     @Published private(set) var usingScriptFallback = false
     /// True when the user denied Automation consent for the fallback.
     @Published private(set) var automationPermissionDenied = false
-    /// Set briefly when the song changes — the integrator shows
-    /// `MediaQuickPeekView` next to the closed notch while this is true.
+    /// Set briefly when the song changes; the island announces the new track
+    /// for as long as it is true.
     @Published var showQuickPeek = false
     /// Snapshot to render inside the quick peek (kept stable during hide animation).
     @Published private(set) var quickPeekPlayback: MediaPlaybackState?

@@ -11,8 +11,7 @@ volume tracking, private DisplayServices brightness, and an inline closed-notch 
 | `HUDBrightnessManager.shared` | `@MainActor ObservableObject` | Main-display brightness via DisplayServices (dlopen). Publishes `brightness`, `isAvailable`, `lastChangedAt`. |
 | `MediaKeyInterceptor.shared` | `@MainActor ObservableObject` | CGEventTap on NSSystemDefined media keys. Publishes `axStatus`, `isTapActive`, `tapCreationFailed`. |
 | `SneakPeekCoordinator.shared` | `@MainActor ObservableObject` | HUD display state: `visible`, `type` (`SneakPeekType.volume/.brightness/.mute`), `value` (0...1), `lastEventSource` (`HUDEventSource.internalControl/.external`), `isInteracting`. 1.5 s auto-hide. |
-| `HUDWingView(notchWidth:)` | SwiftUI view | Full-width inline HUD for the closed notch: icon left wing, black bridge over the physical notch, draggable progress capsule right wing. |
-| `HUDWingLeftView` / `HUDWingRightView` | SwiftUI views | The two wings individually, if the integrator composes wings itself. |
+| `HUDWingLeftView` / `HUDWingRightView` | SwiftUI views | Icon and label, and the draggable level capsule. `IslandWing` places them in the island while the HUD alert is up. |
 | `HUDSettingsView` | SwiftUI view | Settings pane. |
 
 ## Startup calls (AppDelegate, at launch)
@@ -27,22 +26,9 @@ Order does not matter. `SneakPeekCoordinator` needs no start call.
 
 ## Closed-notch placement
 
-The HUD **takes precedence over all other wings** while visible. In `ClosedNotchView`:
+The HUD is an island alert: `IslandCoordinator` raises `.hud` while `peek.visible` is true and clears it when the coordinator hides, and like any alert it replaces whatever the wings were showing.
 
-```swift
-@ObservedObject var peek = SneakPeekCoordinator.shared
-...
-if peek.visible {
-    HUDWingView(notchWidth: vm.geometry.notchSize.width)
-} else {
-    // normal wings (media artwork, timer, battery, agent dots...)
-}
-```
-
-While `peek.visible`, give the closed notch wings of ~100–120 pt per side
-(e.g. `vm.wingWidth = 110`) so the icon and slider have room; restore the previous
-wing width when it hides. Height is the normal closed-notch height — the view fills
-whatever frame it is given. Keep the notch from auto-opening on hover-drag of the
+The HUD alert's wing width is set in `IslandPresentation.wingWidth`. Keep the notch from auto-opening on hover-drag of the
 capsule if desired (`peek.isInteracting` is published for that purpose).
 
 ## Settings

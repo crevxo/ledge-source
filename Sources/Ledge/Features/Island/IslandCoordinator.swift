@@ -1,0 +1,283 @@
+import AppKit
+import Combine
+import SwiftUI
+
+/// Something that stays in the island for as long as it lasts.
+enum IslandActivity: Equatable, Identifiable {
+    case nowPlaying
+    case capture(CaptureSession)
+    case transfers([FileTransfer])
+
+    var id: String {
+        switch self {
+        case .nowPlaying: return "nowPlaying"
+        case .capture(let session): return "capture:\(session.bundleID)"
+        case .transfers: return "transfers"
+        }
+    }
+
+    /// Which activity takes the wings when several run at once. A call or a
+    /// recording is something the user needs to know is live; music is what
+    /// yields, as it does on iPhone.
+    var priority: Int {
+        switch self {
+        case .capture: return 3
+        case .transfers: return 2
+        case .nowPlaying: return 1
+        }
+    }
+}
+
+/// Something that takes the island over briefly and then gives it back.
+enum IslandAlert: Equatable {
+    case trackChange
+    case battery(BatteryEvent)
+    case bluetooth(BluetoothEvent)
+    case capsLock(Bool)
+    case transferFinished(FileTransfer)
+    /// Volume or brightness, for as long as the HUD coordinator keeps it up.
+    case hud
+
+    /// Changes whenever the content does, so a replacement alert crossfades.
+    var key: String {
+        switch self {
+        case .trackChange: return "track"
+        case .battery(let event): return "battery:\(event)"
+        case .bluetooth(let event): return "bluetooth:\(event.address):\(event.connected)"
+        case .capsLock(let on): return "caps:\(on)"
+        case .transferFinished(let transfer): return "done:\(transfer.name)"
+        case .hud: return "hud"
+        }
+    }
+}
+
+enum IslandPresentation: Equatable {
+    case idle
+    case compact(IslandActivity)
+    case alert(IslandAlert)
+
+    /// Width of each wing. Both sides always match, so the shape grows evenly
+    /// and the hardware cutout stays exactly where it is.
+    var wingWidth: CGFloat {
+        switch self {
+        case .idle: return 0
+        case .compact(let activity):
+            switch activity {
+            case .nowPlaying, .transfers: return IslandMetrics.compactWing
+            case .capture: return IslandMetrics.timerWing
+            }
+        case .alert(let alert):
+            switch alert {
+            case .trackChange: return 150
+            case .battery: return 112
+            case .bluetooth: return 142
+            case .capsLock: return 104
+            case .transferFinished: return 142
+            case .hud: return 124
+            }
+        }
+    }
+
+    var key: String {
+        switch self {
+        case .idle: return "idle"
+        case .compact(let activity): return activity.id
+        case .alert(let alert): return alert.key
+        }
+    }
+}
+
+enum IslandMetrics {
+    static let compactWing: CGFloat = ClosedMediaWingMetrics.width
+    /// Icon on one side, "88:88" on the other.
+    static let timerWing: CGFloat = 62
+    /// The minimal bubble is a circle as tall as the island.
+    static let bubbleGap: CGFloat = 6
+}
+
+/// Decides what the island shows. Everything that can appear around the notch
+/// reports in here; views only read the result.
+@MainActor
+final class IslandCoordinator: ObservableObject {
+    static let shared = IslandCoordinator()
+
+    /// Ongoing activities, most important first. The first takes the wings,
+    /// the second becomes the minimal bubble beside the island.
+    @Published private(set) var activities: [IslandActivity] = []
+    @Published private(set) var alert: IslandAlert?
+
+    var primary: IslandActivity? { activities.first }
+    var secondary: IslandActivity? { activities.count > 1 ? activities[1] : nil }
+
+    var presentation: IslandPresentation {
+        if let alert { return .alert(alert) }
+        if let primary { return .compact(primary) }
+        return .idle
+    }
+
+    private let settings = SettingsStore.shared
+    private var cancellables: Set<AnyCancellable> = []
+    private var alertTask: Task<Void, Never>?
+    /// Set by clicking the minimal bubble: the user asked for this one up front.
+    private var pinnedPrimaryID: String?
+    private var started = false
+
+    private init() {}
+
+    func start() {
+        guard !started else { return }
+        started = true
+        let music = MusicManager.shared
+
+        music.$playback.map { _ in () }
+            .merge(with: CaptureMonitor.shared.$sessions.map { _ in () })
+            .merge(with: TransferMonitor.shared.$transfers.map { _ in () })
+            .merge(with: settings.objectWillChange.map { _ in () })
+            .merge(with: music.objectWillChange.map { _ in () })
+            // @Published and objectWillChange both fire before the value
+            // lands; read it on the next turn.
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.recomputeActivities() }
+            .store(in: &cancellables)
+
+        music.$showQuickPeek
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] showing in
+                guard let self else { return }
+                if showing, self.settings.liveActivitiesEnabled, self.settings.mediaLiveActivity {
+                    // The manager times the peek itself; mirror it.
+                    self.present(.trackChange, for: nil)
+                } else if !showing, self.alert == .trackChange {
+                    self.dismissAlert()
+                }
+            }
+            .store(in: &cancellables)
+
+        BatteryMonitor.shared.events
+            .sink { [weak self] event in self?.present(.battery(event), for: 3) }
+            .store(in: &cancellables)
+
+        BluetoothMonitor.shared.events
+            .sink { [weak self] event in self?.present(.bluetooth(event), for: 3.5) }
+            .store(in: &cancellables)
+        BluetoothMonitor.shared.batteryUpdates
+            .sink { [weak self] event in
+                // Refresh the alert in place if it is still up; never re-raise it.
+                guard let self, case .bluetooth(let shown)? = self.alert, shown.address == event.address else { return }
+                self.alert = .bluetooth(event)
+            }
+            .store(in: &cancellables)
+
+        CapsLockMonitor.shared.changes
+            .sink { [weak self] on in
+                guard let self, self.settings.capsLockAlerts else { return }
+                self.present(.capsLock(on), for: 1.6)
+            }
+            .store(in: &cancellables)
+
+        TransferMonitor.shared.completions
+            .sink { [weak self] transfer in
+                guard let self, self.settings.transferActivity else { return }
+                self.present(.transferFinished(transfer), for: 3)
+            }
+            .store(in: &cancellables)
+
+        SneakPeekCoordinator.shared.$visible
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] visible in
+                guard let self else { return }
+                if visible, self.settings.liveActivitiesEnabled {
+                    self.present(.hud, for: nil)
+                } else if !visible, self.alert == .hud {
+                    self.dismissAlert()
+                }
+            }
+            .store(in: &cancellables)
+
+        settings.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.applyMonitorSettings() }
+            .store(in: &cancellables)
+        applyMonitorSettings()
+        recomputeActivities()
+    }
+
+    /// Clicking the minimal bubble brings its activity into the wings.
+    func promoteSecondary() {
+        guard let secondary else { return }
+        pinnedPrimaryID = secondary.id
+        withAnimation(ClosedNotchView.morph) { recomputeActivities() }
+    }
+
+    /// Development only: raises an alert through the normal path, gated by the
+    /// same `debug.remoteControl` default as the rest of the debug channel.
+    func debugPresent(_ alert: IslandAlert, for duration: TimeInterval) {
+        present(alert, for: duration)
+    }
+
+    // MARK: Activities
+
+    private func recomputeActivities() {
+        guard settings.liveActivitiesEnabled else {
+            if !activities.isEmpty { activities = [] }
+            return
+        }
+        var next: [IslandActivity] = []
+        let music = MusicManager.shared
+        if settings.wrapAroundNotch, settings.mediaLiveActivity, music.mediaEnabled,
+           let playback = music.playback, playback.hasContent, playback.isPlaying {
+            next.append(.nowPlaying)
+        }
+        if settings.captureActivity {
+            // One app on a call is the common case; if several are recording,
+            // the one that started first owns the island.
+            if let session = CaptureMonitor.shared.sessions.first {
+                next.append(.capture(session))
+            }
+        }
+        if settings.transferActivity, !TransferMonitor.shared.transfers.isEmpty {
+            next.append(.transfers(TransferMonitor.shared.transfers))
+        }
+
+        next.sort { $0.priority > $1.priority }
+        if let pinned = pinnedPrimaryID {
+            if let index = next.firstIndex(where: { $0.id == pinned }) {
+                next.insert(next.remove(at: index), at: 0)
+            } else {
+                pinnedPrimaryID = nil
+            }
+        }
+        if next != activities { activities = next }
+    }
+
+    private func applyMonitorSettings() {
+        let enabled = settings.liveActivitiesEnabled
+        enabled && settings.captureActivity ? CaptureMonitor.shared.start() : CaptureMonitor.shared.stop()
+        enabled && settings.transferActivity ? TransferMonitor.shared.start() : TransferMonitor.shared.stop()
+        enabled && settings.capsLockAlerts ? CapsLockMonitor.shared.start() : CapsLockMonitor.shared.stop()
+    }
+
+    // MARK: Alerts
+
+    /// A new alert replaces whatever alert is up, as on iPhone. `duration` nil
+    /// means another object decides when it ends.
+    private func present(_ next: IslandAlert, for duration: TimeInterval?) {
+        guard settings.liveActivitiesEnabled else { return }
+        alertTask?.cancel()
+        alert = next
+        guard let duration else { return }
+        alertTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(duration))
+            guard let self, !Task.isCancelled, self.alert == next else { return }
+            self.dismissAlert()
+        }
+    }
+
+    private func dismissAlert() {
+        alertTask?.cancel()
+        alertTask = nil
+        alert = nil
+    }
+}

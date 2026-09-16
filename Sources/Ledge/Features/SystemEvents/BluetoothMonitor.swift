@@ -12,6 +12,25 @@ struct BluetoothEvent: Equatable {
     var connected: Bool
     var deviceKind: BluetoothDeviceKind
     var date: Date
+    var battery: BluetoothBattery? = nil
+    /// Identifies the device across a connect event and its battery follow-up.
+    var address: String = ""
+}
+
+/// Battery levels an Apple accessory reports, in percent. AirPods report each
+/// bud and the case; a single-battery device reports `single`.
+struct BluetoothBattery: Equatable {
+    var left: Int?
+    var right: Int?
+    var caseLevel: Int?
+    var single: Int?
+
+    /// The figure to show when there is room for only one: the lower bud,
+    /// since that is the one that runs out.
+    var headline: Int? {
+        let buds = [left, right].compactMap { $0 }
+        return buds.min() ?? single
+    }
 }
 
 /// Coarse device category derived from the Bluetooth class-of-device, used to pick an icon.
@@ -58,8 +77,7 @@ enum BluetoothDeviceKind: Equatable {
 final class BluetoothMonitor: NSObject, ObservableObject {
     static let shared = BluetoothMonitor()
 
-    /// Most recent event; mirrors `events`. The integrator typically shows
-    /// `BluetoothEventWingView` for ~3 s whenever this changes.
+    /// Most recent event; mirrors `events`.
     @Published private(set) var lastEvent: BluetoothEvent?
     @Published private(set) var lastEventDate: Date?
     /// Names of currently connected paired devices.
@@ -68,6 +86,8 @@ final class BluetoothMonitor: NSObject, ObservableObject {
     @Published private(set) var permissionDenied = false
 
     let events = PassthroughSubject<BluetoothEvent, Never>()
+    /// The same connect event again once battery levels have arrived.
+    let batteryUpdates = PassthroughSubject<BluetoothEvent, Never>()
 
     // MARK: Internals
 
@@ -263,11 +283,44 @@ final class BluetoothMonitor: NSObject, ObservableObject {
             deviceName: displayName(device),
             connected: connected,
             deviceKind: Self.deviceKind(for: device),
-            date: Date()
+            date: Date(),
+            battery: connected ? Self.battery(of: device) : nil,
+            address: deviceKey(device)
         )
         lastEvent = event
         lastEventDate = event.date
         events.send(event)
+
+        // AirPods publish their levels a moment after the link comes up; the
+        // first read is usually empty or zero.
+        guard connected else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self, device.isConnected(), let battery = Self.battery(of: device),
+                  battery != event.battery else { return }
+            var updated = event
+            updated.battery = battery
+            if self.lastEvent?.address == updated.address { self.lastEvent = updated }
+            self.batteryUpdates.send(updated)
+        }
+    }
+
+    /// Apple accessories expose their levels through selectors IOBluetooth
+    /// does not declare publicly. Each is checked before it is read, so a
+    /// device or macOS version without them yields nil rather than a crash.
+    private static func battery(of device: IOBluetoothDevice) -> BluetoothBattery? {
+        func level(_ name: String) -> Int? {
+            guard device.responds(to: NSSelectorFromString(name)),
+                  let value = (device.value(forKey: name) as? NSNumber)?.intValue,
+                  value > 0, value <= 100 else { return nil }
+            return value
+        }
+        let battery = BluetoothBattery(
+            left: level("batteryPercentLeft"),
+            right: level("batteryPercentRight"),
+            caseLevel: level("batteryPercentCase"),
+            single: level("batteryPercentSingle") ?? level("batteryPercentCombined")
+        )
+        return battery.headline == nil && battery.caseLevel == nil ? nil : battery
     }
 
     /// Maps the Bluetooth class-of-device (major/minor) to a coarse kind.

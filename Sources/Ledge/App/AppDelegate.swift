@@ -80,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         HUDVolumeManager.shared.start()
         HUDBrightnessManager.shared.start()
         MediaKeyInterceptor.shared.start()
+        IslandCoordinator.shared.start()
 
         // Bluetooth triggers a modal TCC prompt on first use (which blocks the
         // main thread) — never auto-start it. Start only when macOS already
@@ -221,6 +222,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let controller = controllers.first else { return }
         if command == "open" {
             controller.viewModel.open()
+        } else if command.hasPrefix("island:") {
+            let island = IslandCoordinator.shared
+            switch command.dropFirst("island:".count) {
+            case "caps": island.debugPresent(.capsLock(true), for: 3)
+            case "battery": island.debugPresent(.battery(.pluggedIn(percentage: 64)), for: 3)
+            case "lowpower": island.debugPresent(.battery(.lowPowerModeChanged(enabled: true)), for: 3)
+            case "bluetooth":
+                island.debugPresent(.bluetooth(BluetoothEvent(
+                    deviceName: "AirPods Pro", connected: true, deviceKind: .headphones, date: Date(),
+                    battery: BluetoothBattery(left: 72, right: 68, caseLevel: 28, single: nil), address: "debug"
+                )), for: 3)
+            case "done":
+                island.debugPresent(.transferFinished(FileTransfer(
+                    id: ObjectIdentifier(island), kind: .download, name: "Ledge-2.0.dmg", fileURL: nil,
+                    fractionCompleted: 1, completedBytes: 4_400_000, totalBytes: 4_400_000, secondsRemaining: nil
+                )), for: 3)
+            case "track": island.debugPresent(.trackChange, for: 3)
+            default: break
+            }
         } else if command == "close" {
             controller.viewModel.close()
         } else if command.hasPrefix("snapshot:") {

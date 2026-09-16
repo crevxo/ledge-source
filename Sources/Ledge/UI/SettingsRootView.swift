@@ -214,44 +214,32 @@ struct LiveActivitySettingsView: View {
     @EnvironmentObject var settings: SettingsStore
 
     @ViewBuilder var sections: some View {
-        Section("Now playing") {
-            // One picker instead of two toggles where the second was disabled
-            // by the first. "Wings" and "pill" were never both possible.
-            Picker("While a track plays", selection: nowPlayingStyle) {
-                Text("Wings around the notch").tag(NowPlayingStyle.wings)
-                Text("Pill below the notch").tag(NowPlayingStyle.pill)
-                Text("Nothing").tag(NowPlayingStyle.none)
-            }
-            .disabled(!settings.liveActivitiesEnabled)
-            Toggle("Announce track changes", isOn: $settings.mediaLiveActivity)
-                .disabled(!settings.liveActivitiesEnabled)
-        }
-
-        Section("Other activity") {
-            Toggle("Show activity banners", isOn: $settings.liveActivitiesEnabled)
-            Toggle("Battery & charging", isOn: $settings.batteryLiveActivity)
-                .disabled(!settings.liveActivitiesEnabled)
-            Text("Banners appear below the notch briefly and never occupy menu-bar space.")
+        Section {
+            Toggle("Live activities", isOn: $settings.liveActivitiesEnabled)
+        } footer: {
+            Text("The notch works like the Dynamic Island. Ongoing activities sit in wings beside the cutout, and if two run at once the second becomes a small circle next to it — click the circle to swap them. Hover the island to expand whichever activity it is showing.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
-    }
 
-    enum NowPlayingStyle: Hashable { case wings, pill, none }
+        Section("Now playing") {
+            Toggle("Show music in the island", isOn: $settings.wrapAroundNotch)
+            Toggle("Announce track changes", isOn: $settings.mediaLiveActivity)
+        }
+        .disabled(!settings.liveActivitiesEnabled)
 
-    /// Collapses `wrapAroundNotch` and `persistentMediaActivity`, which were
-    /// mutually exclusive in practice, into one choice.
-    private var nowPlayingStyle: Binding<NowPlayingStyle> {
-        Binding(
-            get: {
-                if settings.wrapAroundNotch { return .wings }
-                return settings.persistentMediaActivity ? .pill : .none
-            },
-            set: { style in
-                settings.wrapAroundNotch = style == .wings
-                settings.persistentMediaActivity = style == .pill
-            }
-        )
+        Section {
+            Toggle("Microphone and camera", isOn: $settings.captureActivity)
+            Toggle("Downloads and AirDrop", isOn: $settings.transferActivity)
+            Toggle("Caps Lock", isOn: $settings.capsLockAlerts)
+        } header: {
+            Text("Activity")
+        } footer: {
+            Text("Microphone and camera show which app is recording and for how long. Downloads covers Safari, AirDrop and Finder copies into Downloads; apps that do not report progress, such as Chrome, are not shown.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .disabled(!settings.liveActivitiesEnabled)
     }
 
     var body: some View {

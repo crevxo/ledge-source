@@ -46,11 +46,7 @@ final class SettingsStore: ObservableObject {
     // MARK: Live activities
     @AppStorage("liveActivities.enabled") var liveActivitiesEnabled = true { willSet { objectWillChange.send() } }
     @AppStorage("mediaLiveActivity") var mediaLiveActivity = true { willSet { objectWillChange.send() } }
-    /// Keep now playing on screen for as long as a track is playing, rather
-    /// than only flashing it when the track changes.
-    @AppStorage("liveActivities.persistentMedia") var persistentMediaActivity = true { willSet { objectWillChange.send() } }
-    /// Dynamic Island style: artwork and waveform flank the cutout itself
-    /// instead of sitting in a pill below it.
+    /// Artwork and waveform in the island while music plays.
     @AppStorage("liveActivities.wrapAroundNotch") var wrapAroundNotch = true { willSet { objectWillChange.send() } }
     /// Drive the wing's waveform from real system audio. Off by default: the
     /// wing is up for as long as music plays, so this holds a Core Audio
@@ -58,6 +54,11 @@ final class SettingsStore: ObservableObject {
     /// indicator lit. The animated waveform costs nothing.
     @AppStorage("liveActivities.wingLiveLevels") var wingLiveAudioLevels = false { willSet { objectWillChange.send() } }
     @AppStorage("batteryLiveActivity") var batteryLiveActivity = true { willSet { objectWillChange.send() } }
+    /// An app recording from the microphone or camera, with elapsed time.
+    @AppStorage("island.capture") var captureActivity = true { willSet { objectWillChange.send() } }
+    /// Downloads, AirDrops and Finder copies arriving in Downloads.
+    @AppStorage("island.transfers") var transferActivity = true { willSet { objectWillChange.send() } }
+    @AppStorage("island.capsLock") var capsLockAlerts = true { willSet { objectWillChange.send() } }
 
     // MARK: HUD replacement
     @AppStorage("replaceSystemHUD") var replaceSystemHUD = false { willSet { objectWillChange.send() } }

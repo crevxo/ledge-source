@@ -1,51 +1,5 @@
 import SwiftUI
 
-/// Inline HUD rendered inside the CLOSED notch: an SF Symbol on the left wing,
-/// a solid black bridge over the physical notch, and a draggable progress
-/// capsule on the right wing (drags write back through the managers).
-///
-/// Intended usage (integrator, inside `ClosedNotchView`):
-///
-///     if SneakPeekCoordinator.shared.visible {
-///         HUDWingView(notchWidth: vm.geometry.notchSize.width)
-///     }
-///
-/// The view fills whatever closed-notch frame it is given (wings ≈ 90–120 pt
-/// per side, height = notch height, ~28–36 pt).
-struct HUDWingView: View {
-    /// Width of the physical notch cutout so the wings sit on either side of it.
-    var notchWidth: CGFloat
-
-    @ObservedObject private var peek = SneakPeekCoordinator.shared
-
-    var body: some View {
-        HStack(spacing: 0) {
-            HUDWingLeftView()
-                .frame(maxWidth: .infinity)
-            // Black bridge over the physical notch (matches the notch fill).
-            Color.black
-                .frame(width: max(notchWidth - 20, 0))
-            HUDWingRightView()
-                .frame(maxWidth: .infinity)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black)
-        .opacity(peek.visible ? 1 : 0)
-        .animation(.easeOut(duration: 0.15), value: peek.visible)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilityText)
-    }
-
-    private var accessibilityText: String {
-        let percent = Int((peek.value * 100).rounded())
-        switch peek.type {
-        case .volume: return "Volume \(percent) percent"
-        case .brightness: return "Brightness \(percent) percent"
-        case .mute: return HUDVolumeManager.shared.isMuted ? "Muted" : "Volume \(percent) percent"
-        }
-    }
-}
-
 /// Left wing: SF Symbol for the current HUD type (speaker / sun / mute variants).
 struct HUDWingLeftView: View {
     @ObservedObject private var peek = SneakPeekCoordinator.shared

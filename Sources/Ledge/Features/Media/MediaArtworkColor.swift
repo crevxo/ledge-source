@@ -65,43 +65,4 @@ enum MediaArtworkColor {
         )
     }
 
-    /// The same tint, darkened until it reads on Liquid Glass in either state.
-    ///
-    /// `tint(for:)` is tuned bright for a black background, but a glass pill
-    /// turns light over a bright page, and a pale tint — grey artwork, no
-    /// artwork, a washed-out cover — disappears into it. The glass does not
-    /// report which way it has flipped (the environment's colour scheme stays
-    /// dark either way), so the tint cannot follow it. Instead its relative
-    /// luminance is capped at a level that still contrasts with both: covers
-    /// already that dark or darker, like most saturated blues and oranges, pass
-    /// through unchanged.
-    static func glassSafe(_ color: Color) -> Color {
-        guard let srgb = NSColor(color).usingColorSpace(.sRGB),
-              relativeLuminance(srgb) > glassLuminanceCap else { return color }
-        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
-        srgb.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
-
-        // Luminance rises monotonically with HSB brightness at a fixed hue and
-        // saturation, so a bisection finds the brightest version under the cap.
-        var low: CGFloat = 0, high = brightness
-        for _ in 0..<12 {
-            let mid = (low + high) / 2
-            let candidate = NSColor(hue: hue, saturation: saturation, brightness: mid, alpha: alpha)
-            if relativeLuminance(candidate) > glassLuminanceCap { high = mid } else { low = mid }
-        }
-        return Color(nsColor: NSColor(hue: hue, saturation: saturation, brightness: low, alpha: alpha))
-    }
-
-    private static let glassLuminanceCap: CGFloat = 0.40
-
-    /// WCAG relative luminance, 0 for black to 1 for white.
-    private static func relativeLuminance(_ color: NSColor) -> CGFloat {
-        guard let c = color.usingColorSpace(.sRGB) else { return 0 }
-        func linear(_ v: CGFloat) -> CGFloat {
-            v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * linear(c.redComponent)
-            + 0.7152 * linear(c.greenComponent)
-            + 0.0722 * linear(c.blueComponent)
-    }
 }

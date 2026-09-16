@@ -16,15 +16,7 @@ struct NotchRootView: View {
     var body: some View {
         VStack(spacing: 0) {
             notch
-                // Above the activity strip so a bubble sliding upward passes
-                // behind the cutout instead of over it.
-                .zIndex(1)
-            if vm.state == .closed {
-                ClosedNotchActivityView()
-                    .padding(.top, 6)
-                    .transition(.opacity)
-                    .zIndex(0)
-            }
+                .overlay(alignment: .topTrailing) { minimalBubble }
             Spacer(minLength: 0)
         }
         // Match the panel's offscreen render margin. The clipped shape begins
@@ -64,6 +56,23 @@ struct NotchRootView: View {
         }
     }
 
+    /// A second running activity sits beside the island as a small circle,
+    /// detached from it, as on iPhone. Outside the notch's hover shape, so
+    /// pointing at it does not open the notch.
+    @ObservedObject private var island = IslandCoordinator.shared
+
+    @ViewBuilder
+    private var minimalBubble: some View {
+        if vm.state == .closed, island.alert == nil, let secondary = island.secondary {
+            let diameter = vm.geometry.notchSize.height
+            IslandMinimalBubble(activity: secondary, diameter: diameter)
+                .id(secondary.id)
+                .offset(x: IslandMetrics.bubbleGap + diameter)
+                .transition(.scale(scale: 0.3, anchor: .leading).combined(with: .opacity))
+                .animation(ClosedNotchView.morph, value: secondary.id)
+        }
+    }
+
     /// Grow the bezel flare with the wings. At rest it is exactly zero, so the
     /// app never paints beyond the hardware cutout; at full extension it gets
     /// the six-point curve visible on real pixels beside the notch.
@@ -98,7 +107,9 @@ struct NotchRootView: View {
             if vm.state == .open {
                 OpenNotchView()
                     .frame(width: vm.openSize.width, height: vm.openSize.height)
-                    .overlay(alignment: .bottom) { resizeGrips }
+                    // Only the player is resizable; the other expanded views are
+                    // sized to their content.
+                    .overlay(alignment: .bottom) { if vm.expanded == .media { resizeGrips } }
                     // The shell is the animation. Keeping the content at its
                     // final layout and inserting it without a separate fade or
                     // scale lets the animating notch clip reveal it from the

@@ -12,14 +12,34 @@ struct OpenNotchView: View {
     var body: some View {
         VStack(spacing: 6) {
             controlBar
-            // Artwork shrinks on a narrow notch so the controls keep their room.
-            MediaPlayerCard(artworkSize: vm.openSize.width < 600 ? 118 : 152)
+            content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(.top, vm.geometry.notchSize.height + 2)
         .padding(.horizontal, 16)
         .padding(.bottom, 14)
         .foregroundStyle(.white)
+    }
+
+    @ObservedObject private var capture = CaptureMonitor.shared
+
+    @ViewBuilder
+    private var content: some View {
+        switch vm.expanded {
+        case .media:
+            // Artwork shrinks on a narrow notch so the controls keep their room.
+            MediaPlayerCard(artworkSize: vm.openSize.width < 600 ? 118 : 152)
+        case .capture(let bundleID):
+            if let session = capture.sessions.first(where: { $0.bundleID == bundleID }) {
+                CaptureExpandedView(session: session)
+            } else {
+                Label("Ended", systemImage: "checkmark.circle")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+        case .transfers:
+            TransferExpandedView()
+        }
     }
 
     private var controlBar: some View {

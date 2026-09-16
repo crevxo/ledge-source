@@ -6,9 +6,20 @@ enum NotchState: Equatable {
     case open
 }
 
+/// What the notch opens into. Like the Dynamic Island's expanded
+/// presentation, it belongs to whichever activity holds the wings.
+enum ExpandedContent: Equatable {
+    case media
+    case capture(bundleID: String)
+    case transfers
+}
+
 @MainActor
 final class NotchViewModel: ObservableObject {
     @Published var state: NotchState = .closed
+    /// Chosen when the notch opens and held until it closes, so the panel does
+    /// not change shape under the pointer if the activities reorder.
+    @Published private(set) var expanded: ExpandedContent = .media
     @Published var geometry: NotchGeometry
     @Published var isHoveringClosedNotch = false
     /// Pin/lock: while true the open notch never auto-closes.
@@ -22,6 +33,13 @@ final class NotchViewModel: ObservableObject {
 
     /// Size of the expanded notch content (user-adjustable).
     var openSize: CGSize {
+        switch expanded {
+        case .media: break
+        case .capture: return CGSize(width: 460, height: geometry.notchSize.height + 124)
+        case .transfers:
+            let rows = CGFloat(min(max(1, TransferMonitor.shared.transfers.count), TransferExpandedView.maxRows))
+            return CGSize(width: 480, height: geometry.notchSize.height + 52 + rows * 54)
+        }
         if let liveOpenSize { return liveOpenSize }
         return CGSize(width: max(480, settings.openWidth), height: max(300, settings.openHeight))
     }
@@ -69,6 +87,11 @@ final class NotchViewModel: ObservableObject {
     func open() {
         closeTask?.cancel()
         guard state != .open else { return }
+        switch IslandCoordinator.shared.primary {
+        case .capture(let session)?: expanded = .capture(bundleID: session.bundleID)
+        case .transfers?: expanded = .transfers
+        default: expanded = .media
+        }
         // The containing NSPanel must widen before the surface can animate.
         // Animating this state mutation also animates the hosting view's local
         // centre as its coordinate space changes, which makes the notch slide

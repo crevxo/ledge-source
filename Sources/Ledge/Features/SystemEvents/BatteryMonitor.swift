@@ -42,8 +42,7 @@ final class BatteryMonitor: ObservableObject {
 
     // MARK: Events
 
-    /// Most recent significant event; mirrors `events`. The integrator typically
-    /// shows `BatteryWingView(variant: .event)` for ~3 s whenever this changes.
+    /// Most recent significant event; mirrors `events`.
     @Published private(set) var lastEvent: BatteryEvent?
     @Published private(set) var lastEventDate: Date?
     /// Typed event stream with a minimum of 1 s between deliveries.
@@ -52,7 +51,11 @@ final class BatteryMonitor: ObservableObject {
     /// Human-readable label for the current `lastEvent` ("Charging", "Fully Charged", …).
     var eventStatusText: String {
         guard let lastEvent else { return "" }
-        switch lastEvent {
+        return Self.statusText(for: lastEvent, isCharging: isCharging)
+    }
+
+    static func statusText(for event: BatteryEvent, isCharging: Bool) -> String {
+        switch event {
         case .pluggedIn:
             return isCharging ? "Charging" : "Plugged In"
         case .unplugged:
