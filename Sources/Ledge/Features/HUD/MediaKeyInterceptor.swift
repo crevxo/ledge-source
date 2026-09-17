@@ -245,6 +245,14 @@ final class MediaKeyInterceptor: ObservableObject {
         if action.isBrightness, !HUDBrightnessManager.shared.isAvailable {
             return Unmanaged.passUnretained(event)
         }
+        // An output route may exist without writable volume controls. Never
+        // consume its hardware keys when Ledge cannot apply the change.
+        if action.isVolume, !HUDVolumeManager.shared.canSetVolume {
+            return Unmanaged.passUnretained(event)
+        }
+        if action == .mute, !HUDVolumeManager.shared.canSetMute {
+            return Unmanaged.passUnretained(event)
+        }
 
         if isKeyDown {
             let modifiers = nsEvent.modifierFlags
@@ -356,6 +364,10 @@ private enum HUDMediaKeyAction: Equatable {
 
     var isBrightness: Bool {
         self == .brightnessUp || self == .brightnessDown
+    }
+
+    var isVolume: Bool {
+        self == .volumeUp || self == .volumeDown
     }
 }
 

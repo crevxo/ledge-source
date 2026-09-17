@@ -10,15 +10,19 @@ struct OpenNotchView: View {
     @EnvironmentObject var settings: SettingsStore
 
     var body: some View {
-        VStack(spacing: 6) {
-            controlBar
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .padding(.top, vm.geometry.notchSize.height + 2)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 14)
-        .foregroundStyle(.white)
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Content starts just below the cutout; the controls live in the
+            // strip beside it, which is otherwise empty black.
+            .padding(.top, vm.geometry.notchSize.height + 4)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 14)
+            .overlay(alignment: .topTrailing) {
+                controlBar
+                    .frame(height: vm.geometry.notchSize.height)
+                    .padding(.trailing, 16)
+            }
+            .foregroundStyle(.white)
     }
 
     @ObservedObject private var capture = CaptureMonitor.shared
@@ -44,7 +48,6 @@ struct OpenNotchView: View {
 
     private var controlBar: some View {
         HStack(spacing: 5) {
-            Spacer()
             Button {
                 vm.isPinned.toggle()
                 if vm.isPinned { vm.cancelPendingClose() }

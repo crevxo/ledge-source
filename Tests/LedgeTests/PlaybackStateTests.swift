@@ -5,6 +5,13 @@ import MediaRemoteAdapter
 /// Cases taken from a real Spotify session captured in Ledge-media.log,
 /// where every pause/unpause emitted a contradictory transitional payload.
 final class PlaybackStateTests: XCTestCase {
+    func testRestrictedSourceRejectsMissingBundleIdentifier() {
+        XCTAssertFalse(MediaSourceFilter.spotify.allows(bundleIdentifier: nil))
+        XCTAssertFalse(MediaSourceFilter.spotify.allows(bundleIdentifier: "com.apple.Music"))
+        XCTAssertTrue(MediaSourceFilter.spotify.allows(bundleIdentifier: "com.spotify.client"))
+        XCTAssertTrue(MediaSourceFilter.any.allows(bundleIdentifier: nil))
+    }
+
     private let current = MediaPlaybackState(
         title: "Current", artist: "Artist", album: "Album",
         bundleIdentifier: "com.spotify.client", isPlaying: true, elapsed: 40

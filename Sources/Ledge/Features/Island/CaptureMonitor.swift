@@ -24,8 +24,7 @@ struct CaptureSession: Equatable, Identifiable {
 /// Core Audio lists every process that has audio objects and reports, per
 /// process, whether it is currently taking input; a listener on each fires the
 /// moment that changes. Cameras only report "in use somewhere", not by whom, so
-/// camera use is attributed to the app already holding the microphone when
-/// there is one.
+/// camera use is shown separately because this API cannot identify its owner.
 ///
 /// Nothing here reads audio or video. These are the same metadata the system
 /// privacy indicators are driven by.
@@ -199,16 +198,6 @@ final class CaptureMonitor: ObservableObject {
         }
 
         let cameraInUse = cameraListeners.keys.contains { Self.cameraIsRunning($0) }
-        // Camera use cannot be attributed directly. Prefer the frontmost of the
-        // apps already recording audio; failing that, report it on its own.
-        let cameraOwner: String? = {
-            guard cameraInUse else { return nil }
-            if let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier, apps[front] != nil {
-                return front
-            }
-            return apps.keys.sorted().first
-        }()
-
         var result: [CaptureSession] = []
         let now = Date()
         for (bundleID, app) in apps {
@@ -218,15 +207,17 @@ final class CaptureMonitor: ObservableObject {
                 bundleID: bundleID,
                 appName: app.localizedName ?? bundleID,
                 usesMicrophone: true,
-                usesCamera: bundleID == cameraOwner,
+                usesCamera: false,
                 since: since
             ))
         }
-        if cameraInUse, cameraOwner == nil {
+        // A microphone app may also own the camera, but CoreMediaIO only tells
+        // us that *some* app is using it. Never identify a guessed owner.
+        if cameraInUse {
             let key = "camera"
             let since = firstSeen[key] ?? now
             firstSeen[key] = since
-            result.append(CaptureSession(bundleID: key, appName: "Camera",
+            result.append(CaptureSession(bundleID: key, appName: "Camera in use",
                                          usesMicrophone: false, usesCamera: true, since: since))
         }
 

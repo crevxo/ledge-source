@@ -72,33 +72,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: Managers
 
     private func startManagers() {
+        HUDVolumeManager.shared.start()
+        HUDBrightnessManager.shared.start()
         MusicManager.shared.start()
         BatteryMonitor.shared.start()
         LyricsManager.shared.startPrefetching()
         UpdateManager.shared.checkAutomaticallyIfNeeded()
 
-        HUDVolumeManager.shared.start()
-        HUDBrightnessManager.shared.start()
         MediaKeyInterceptor.shared.start()
         IslandCoordinator.shared.start()
 
-        // Bluetooth triggers a modal TCC prompt on first use (which blocks the
-        // main thread) — never auto-start it. Start only when macOS already
-        // granted access, or when the user explicitly enabled the toggle
-        // (explicit = present in the persistent domain, not a registered default).
+        // Bluetooth triggers a modal permission prompt on first use, which blocks
+        // the main thread. Deferred so it never lands in the middle of launch.
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
             self?.applyBluetoothFeatureState()
         }
     }
 
+    /// On unless the user turned it off. The first start triggers the macOS
+    /// Bluetooth prompt, which is why startup defers it by a few seconds.
     private static var bluetoothExplicitlyWanted: Bool {
-        let domain = Bundle.main.bundleIdentifier.flatMap {
-            UserDefaults.standard.persistentDomain(forName: $0)
-        }
-        guard let explicit = domain?["systemEvents.bluetoothLiveActivity"] as? Bool else {
-            return false // registered default only — user never chose; avoid the TCC prompt
-        }
-        return explicit
+        (UserDefaults.standard.object(forKey: "systemEvents.bluetoothLiveActivity") as? Bool) ?? true
     }
 
     private func wireIntegrations() {

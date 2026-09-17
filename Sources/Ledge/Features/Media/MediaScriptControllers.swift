@@ -436,36 +436,3 @@ final class MediaScriptPlayerController {
         }
     }
 }
-
-/// System output volume via in-process AppleScript (StandardAdditions —
-/// no Automation/TCC consent required, unlike targeting other apps).
-enum MediaSystemVolume {
-    /// 0.0 ... 1.0, nil if unavailable.
-    @MainActor
-    static func read() -> Double? {
-        guard let script = NSAppleScript(source: "output volume of (get volume settings)") else {
-            return nil
-        }
-        var error: NSDictionary?
-        let result = script.executeAndReturnError(&error)
-        guard error == nil else { return nil }
-        let value = result.int32Value
-        return Double(value) / 100.0
-    }
-
-    @MainActor
-    static func write(_ volume: Double) {
-        let clamped = Int((volume * 100).rounded()).clamped(to: 0...100)
-        guard let script = NSAppleScript(source: "set volume output volume \(clamped)") else {
-            return
-        }
-        var error: NSDictionary?
-        script.executeAndReturnError(&error)
-    }
-}
-
-extension Int {
-    fileprivate func clamped(to range: ClosedRange<Int>) -> Int {
-        Swift.min(Swift.max(self, range.lowerBound), range.upperBound)
-    }
-}

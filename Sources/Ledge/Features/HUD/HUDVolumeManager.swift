@@ -21,6 +21,8 @@ final class HUDVolumeManager: ObservableObject {
     @Published private(set) var lastChangedAt: Date?
     @Published private(set) var lastChangeSource: HUDEventSource = .external
     @Published private(set) var hasOutputDevice = false
+    @Published private(set) var canSetVolume = false
+    @Published private(set) var canSetMute = false
 
     private var deviceID = AudioObjectID(kAudioObjectUnknown)
     private var defaultDeviceListener: AudioObjectPropertyListenerBlock?
@@ -47,7 +49,7 @@ final class HUDVolumeManager: ObservableObject {
 
     /// Set the absolute output volume (0...1).
     func setVolume(_ target: Float, source: HUDEventSource = .internalControl) {
-        guard deviceID != kAudioObjectUnknown else { return }
+        guard deviceID != kAudioObjectUnknown, canSetVolume else { return }
         let clamped = min(max(target, 0), 1)
         if source == .internalControl {
             suppressExternalUntil = Date().addingTimeInterval(0.35)
@@ -84,7 +86,7 @@ final class HUDVolumeManager: ObservableObject {
     }
 
     func setMuted(_ muted: Bool, source: HUDEventSource = .internalControl) {
-        guard deviceID != kAudioObjectUnknown else { return }
+        guard deviceID != kAudioObjectUnknown, canSetMute else { return }
         if source == .internalControl {
             suppressExternalUntil = Date().addingTimeInterval(0.35)
         }
@@ -151,12 +153,23 @@ final class HUDVolumeManager: ObservableObject {
         guard status == noErr, newDeviceID != kAudioObjectUnknown else {
             deviceID = AudioObjectID(kAudioObjectUnknown)
             hasOutputDevice = false
+            canSetVolume = false
+            canSetMute = false
             return
         }
 
         deviceID = newDeviceID
         hasOutputDevice = true
         softwareMuteRestoreVolume = nil
+        var mainVolume = Self.volumeAddress(element: kAudioObjectPropertyElementMain)
+        canSetVolume = (AudioObjectHasProperty(deviceID, &mainVolume) && isSettable(mainVolume))
+            || Self.fallbackChannels.contains { channel in
+                var address = Self.volumeAddress(element: channel)
+                return AudioObjectHasProperty(deviceID, &address) && isSettable(address)
+            }
+        var hardwareMute = Self.muteAddress()
+        canSetMute = (AudioObjectHasProperty(deviceID, &hardwareMute) && isSettable(hardwareMute))
+            || canSetVolume
 
         // Volume listeners: main element plus channels 1-2 fallback.
         let changeBlock: AudioObjectPropertyListenerBlock = { [weak self] _, _ in

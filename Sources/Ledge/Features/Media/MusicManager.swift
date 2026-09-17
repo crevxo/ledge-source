@@ -34,6 +34,11 @@ enum MediaSourceFilter: String, CaseIterable, Identifiable {
         case .spotify: return .spotify
         }
     }
+
+    func allows(bundleIdentifier: String?) -> Bool {
+        guard let required = self.bundleIdentifier else { return true }
+        return bundleIdentifier == required
+    }
 }
 
 /// App-wide now-playing hub. Streams system media state from the MediaRemote
@@ -118,6 +123,7 @@ final class MusicManager: ObservableObject {
     @Published private(set) var isStalled = false
     private var iconCacheBundleID: String?
     private var pendingVolumeWrite: DispatchWorkItem?
+    private var volumeObserver: AnyCancellable?
 
     private init() {
         transport.onTrackInfo = { [weak self] info, isDiff in
@@ -148,6 +154,9 @@ final class MusicManager: ObservableObject {
         guard !started else { return }
         started = true
         startDate = Date()
+        volumeObserver = HUDVolumeManager.shared.$volume
+            .removeDuplicates()
+            .sink { [weak self] value in self?.systemVolume = Double(value) }
         guard mediaEnabled else { return }
         beginListening()
     }
@@ -188,8 +197,7 @@ final class MusicManager: ObservableObject {
         scriptController.restriction = sourceFilter.scriptPlayer
         // Re-evaluate the current track against the new filter.
         if let current = playback,
-           let required = sourceFilter.bundleIdentifier,
-           current.bundleIdentifier != required {
+           !sourceFilter.allows(bundleIdentifier: current.bundleIdentifier) {
             playback = nil
         }
         if usingScriptFallback { scriptController.refresh() }
@@ -297,9 +305,7 @@ final class MusicManager: ObservableObject {
 
         // Restrict-to-app filter.
         if let state_ = state,
-           let required = sourceFilter.bundleIdentifier,
-           let bid = state_.bundleIdentifier,
-           bid != required {
+           !sourceFilter.allows(bundleIdentifier: state_.bundleIdentifier) {
             state = nil
         }
 
@@ -464,7 +470,13 @@ final class MusicManager: ObservableObject {
             case .found(let image):
                 self.applyBackfilledArtwork(image, identity: identity)
             case .notFound:
-                break
+                // A folder grant or local file can appear after the first
+                // lookup. Retry sparingly while this exact track stays up.
+                try? await Task.sleep(for: .seconds(60))
+                guard !Task.isCancelled, self.playback?.trackIdentity == identity,
+                      self.playback?.artworkImage == nil else { return }
+                self.artworkBackfillIdentity = nil
+                self.backfillArtworkIfNeeded(self.playback)
             case .retryableFailure:
                 // An offline or throttled lookup remains unknown. Retry while
                 // the same track is current instead of remembering a lie.
@@ -653,29 +665,24 @@ final class MusicManager: ObservableObject {
 
     // MARK: System volume
 
-    /// Re-read the system output volume (call from `onAppear` of the card).
-    private var lastVolumeRead = Date.distantPast
-
-    /// `MediaSystemVolume.read()` runs a synchronous AppleScript on the main
-    /// thread. The card's `onAppear` can fire repeatedly, so rate-limit it —
-    /// external volume changes are already delivered by the HUD observer.
+    /// Core Audio publishes output changes through HUDVolumeManager. No script
+    /// or synchronous work is needed when the player card appears.
     func refreshSystemVolume(force: Bool = false) {
-        guard force || Date().timeIntervalSince(lastVolumeRead) > 2 else { return }
-        lastVolumeRead = Date()
-        if let value = MediaSystemVolume.read() {
-            systemVolume = value
-        }
+        let value = Double(HUDVolumeManager.shared.volume)
+        if force || systemVolume != value { systemVolume = value }
     }
 
     /// Live slider updates: published immediately, written with a short throttle.
     func setSystemVolume(_ value: Double) {
+        guard HUDVolumeManager.shared.canSetVolume else { return }
         let clamped = min(max(value, 0), 1)
         systemVolume = clamped
         pendingVolumeWrite?.cancel()
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                MediaSystemVolume.write(self.systemVolume)
+                HUDVolumeManager.shared.setVolume(Float(self.systemVolume))
+                self.systemVolume = Double(HUDVolumeManager.shared.volume)
             }
         }
         pendingVolumeWrite = work

@@ -56,6 +56,7 @@ struct GeneralSettingsView: View {
     @EnvironmentObject var settings: SettingsStore
     @ObservedObject private var updates = UpdateManager.shared
     @State private var launchAtLogin = false
+    @State private var launchAtLoginError: String?
 
     var body: some View {
         Form {
@@ -93,10 +94,23 @@ struct GeneralSettingsView: View {
                     .disabled(!settings.fakeNotchOnExternalDisplays)
             }
             Section("System") {
-                Toggle("Launch at login", isOn: $launchAtLogin)
-                    .onChange(of: launchAtLogin) { _, newValue in
-                        settings.launchAtLogin = newValue
+                Toggle("Launch at login", isOn: Binding(
+                    get: { launchAtLogin },
+                    set: { enabled in
+                        do {
+                            try settings.setLaunchAtLogin(enabled)
+                            launchAtLogin = settings.launchAtLogin
+                            launchAtLoginError = launchAtLogin == enabled
+                                ? nil : "macOS did not confirm the change."
+                        } catch {
+                            launchAtLogin = settings.launchAtLogin
+                            launchAtLoginError = error.localizedDescription
+                        }
                     }
+                ))
+                if let launchAtLoginError {
+                    Text(launchAtLoginError).font(.caption).foregroundStyle(.orange)
+                }
                 LabeledContent("Toggle shortcut", value: "⌥⌘N")
                 Button(role: .destructive) {
                     NSApp.terminate(nil)
@@ -200,9 +214,18 @@ struct AppearanceSettingsView: View {
 
 /// Live activities, plus the two system surfaces that also appear in the notch.
 struct ActivitiesSettingsView: View {
+    @EnvironmentObject private var settings: SettingsStore
+    @AppStorage("island.alertStyle") private var selectedAlertStyle: SettingsStore.AlertStyle = .pill
+
     var body: some View {
         Form {
-            LiveActivitySettingsView().sections
+            LiveActivitySettingsView(
+                selectedAlertStyle: selectedAlertStyle,
+                onSelectAlertStyle: { style in
+                    settings.alertStyle = style
+                    selectedAlertStyle = style
+                }
+            ).sections
             HUDSettingsView().sections
             SystemEventsSettingsView().sections
         }
@@ -211,7 +234,12 @@ struct ActivitiesSettingsView: View {
 }
 
 struct LiveActivitySettingsView: View {
-    @EnvironmentObject var settings: SettingsStore
+    // `sections` is also embedded directly by ActivitiesSettingsView. An
+    // EnvironmentObject is not injected into that intermediate value before
+    // its getter runs, which crashes when this pane is selected.
+    @ObservedObject private var settings = SettingsStore.shared
+    let selectedAlertStyle: SettingsStore.AlertStyle
+    let onSelectAlertStyle: (SettingsStore.AlertStyle) -> Void
 
     @ViewBuilder var sections: some View {
         Section {
@@ -225,8 +253,8 @@ struct LiveActivitySettingsView: View {
         Section {
             HStack(spacing: 14) {
                 ForEach(SettingsStore.AlertStyle.allCases) { style in
-                    AlertStylePreview(style: style, isSelected: settings.alertStyle == style)
-                        .onTapGesture { settings.alertStyle = style }
+                    AlertStylePreview(style: style, isSelected: selectedAlertStyle == style)
+                        .onTapGesture { onSelectAlertStyle(style) }
                 }
             }
             .padding(.vertical, 4)

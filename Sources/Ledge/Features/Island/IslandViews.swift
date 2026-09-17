@@ -212,7 +212,7 @@ struct ElapsedTime: View {
         }
     }
 
-    static func format(_ interval: TimeInterval) -> String {
+    nonisolated static func format(_ interval: TimeInterval) -> String {
         let total = max(0, Int(interval))
         let hours = total / 3600, minutes = (total % 3600) / 60, seconds = total % 60
         return hours > 0
@@ -262,14 +262,17 @@ enum TransferMath {
     /// Weighted by size where sizes are known, so one large file is not
     /// reported as half done because a tiny one finished.
     static func fraction(_ transfers: [FileTransfer]) -> Double {
-        let sized = transfers.filter { $0.totalBytes > 0 }
-        if !sized.isEmpty {
-            let total = sized.reduce(Int64(0)) { $0 + $1.totalBytes }
-            let done = sized.reduce(Int64(0)) { $0 + min($1.completedBytes, $1.totalBytes) }
-            return total > 0 ? Double(done) / Double(total) : 0
-        }
         guard !transfers.isEmpty else { return 0 }
-        return transfers.reduce(0) { $0 + $1.fractionCompleted } / Double(transfers.count)
+        let sized = transfers.filter { $0.totalBytes > 0 }
+        // A byte-weighted value is only honest when *every* transfer reports a
+        // size. Otherwise it could say 100% while an unknown-size copy runs.
+        if sized.count == transfers.count {
+            let total = sized.reduce(0.0) { $0 + Double($1.totalBytes) }
+            let done = sized.reduce(0.0) { $0 + Double(min(max(0, $1.completedBytes), $1.totalBytes)) }
+            return total > 0 ? done / total : 0
+        }
+        return transfers.reduce(0.0) { $0 + min(1, max(0, $1.fractionCompleted)) }
+            / Double(transfers.count)
     }
 
     static func finishedVerb(_ kind: FileTransfer.Kind) -> String {
@@ -390,30 +393,37 @@ struct CaptureExpandedView: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Button { AppLauncher.activate(bundleID: session.bundleID) } label: {
-                HStack(spacing: 12) {
-                    AppIcon(bundleID: session.bundleID, fallbackSymbol: session.usesCamera ? "video.fill" : "mic.fill")
-                        .frame(width: 44, height: 44)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(session.appName)
-                            .font(.system(size: 15, weight: .semibold))
-                            .lineLimit(1)
-                        HStack(spacing: 6) {
-                            if session.usesMicrophone { badge("Microphone", "mic.fill", .orange) }
-                            if session.usesCamera { badge("Camera", "video.fill", .green) }
-                        }
-                    }
+            if session.bundleID == "camera" {
+                identity
+            } else {
+                Button { AppLauncher.activate(bundleID: session.bundleID) } label: {
+                    identity.contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
+                .buttonStyle(.ledgePlain)
+                .help("Open \(session.appName)")
             }
-            .buttonStyle(.ledgePlain)
-            .help("Open \(session.appName)")
 
             Spacer(minLength: 8)
             ElapsedTime(since: session.since, size: 24)
                 .foregroundStyle(CaptureGlyph.color(for: session))
         }
         .padding(.horizontal, 6)
+    }
+
+    private var identity: some View {
+        HStack(spacing: 12) {
+            AppIcon(bundleID: session.bundleID, fallbackSymbol: session.usesCamera ? "video.fill" : "mic.fill")
+                .frame(width: 44, height: 44)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(session.appName)
+                    .font(.system(size: 15, weight: .semibold))
+                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    if session.usesMicrophone { badge("Microphone", "mic.fill", .orange) }
+                    if session.usesCamera { badge("Camera", "video.fill", .green) }
+                }
+            }
+        }
     }
 
     private func badge(_ title: String, _ symbol: String, _ color: Color) -> some View {

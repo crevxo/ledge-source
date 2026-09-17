@@ -1,6 +1,7 @@
 import AppKit
 import CryptoKit
 import Foundation
+import Security
 
 struct LedgeRelease: Sendable {
     let version: String
@@ -210,6 +211,7 @@ enum UpdateError: LocalizedError {
     case appMissing
     case invalidBundle
     case invalidSignature
+    case publisherMismatch
     case versionMismatch(expected: String, found: String)
     case notRunningFromApp
     case installLocationNotWritable
@@ -228,6 +230,7 @@ enum UpdateError: LocalizedError {
         case .appMissing: return "The DMG does not contain Ledge.app. Nothing was installed."
         case .invalidBundle: return "The downloaded app is not com.santiago.ledge. Nothing was installed."
         case .invalidSignature: return "The downloaded app's code signature is invalid. Nothing was installed."
+        case .publisherMismatch: return "The update is not signed by the same publisher as this copy of Ledge. Nothing was installed."
         case .versionMismatch(let expected, let found): return "The release says \(expected), but the app inside is \(found). Nothing was installed."
         case .notRunningFromApp: return "Automatic installation works only when Ledge is running from Ledge.app."
         case .installLocationNotWritable: return "Ledge cannot replace the installed app at its current location."
@@ -329,7 +332,7 @@ enum UpdateInstaller {
             try FileManager.default.moveItem(at: installedApp, to: backup)
             do {
                 try FileManager.default.moveItem(at: stagedApp, to: installedApp)
-                try validate(app: installedApp, expectedVersion: stagedVersion)
+                try validate(app: installedApp, expectedVersion: stagedVersion, trustedApp: backup)
                 let openResult = try run("/usr/bin/open", [installedApp.path])
                 _ = openResult
                 try? FileManager.default.removeItem(at: backup)
@@ -345,7 +348,8 @@ enum UpdateInstaller {
         return true
     }
 
-    private static func validate(app: URL, expectedVersion: String) throws {
+    private static func validate(app: URL, expectedVersion: String,
+                                 trustedApp: URL = Bundle.main.bundleURL) throws {
         guard let bundle = Bundle(url: app), bundle.bundleIdentifier == bundleIdentifier else {
             throw UpdateError.invalidBundle
         }
@@ -354,6 +358,20 @@ enum UpdateInstaller {
             throw UpdateError.versionMismatch(expected: expectedVersion, found: foundVersion)
         }
         _ = try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path], mapFailureTo: UpdateError.invalidSignature)
+        // A valid signature alone proves only that *someone* signed the app.
+        // Require the current installed app's designated requirement as well;
+        // this pins the publisher (or the exact hash for an ad-hoc build).
+        var trustedCode: SecStaticCode?
+        var candidateCode: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(trustedApp as CFURL, [], &trustedCode) == errSecSuccess,
+              let trustedCode,
+              SecStaticCodeCreateWithPath(app as CFURL, [], &candidateCode) == errSecSuccess,
+              let candidateCode else { throw UpdateError.publisherMismatch }
+        var requirement: SecRequirement?
+        guard SecCodeCopyDesignatedRequirement(trustedCode, [], &requirement) == errSecSuccess,
+              let requirement,
+              SecStaticCodeCheckValidity(candidateCode, SecCSFlags(rawValue: kSecCSStrictValidate), requirement) == errSecSuccess
+        else { throw UpdateError.publisherMismatch }
     }
 
     private static func bundleVersion(at app: URL) throws -> String {

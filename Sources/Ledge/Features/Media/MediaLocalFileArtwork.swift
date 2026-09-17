@@ -18,10 +18,11 @@ enum MediaLocalFileArtwork {
         cache.totalCostLimit = 48 * 1_024 * 1_024
         return cache
     }()
-    /// Titles already searched for and not found on disk. Most tracks are not
-    /// local files, and a Spotlight query per playing track is wasted work.
+    /// Short-lived misses avoid a Spotlight query on every payload without
+    /// treating denied folder access or a new file as a permanent absence.
     private static let missLock = NSLock()
-    private static var misses = Set<String>()
+    private static var misses: [String: Date] = [:]
+    private static let missLifetime: TimeInterval = 60
 
     static func artwork(title: String, artist: String) async -> NSImage? {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -51,14 +52,19 @@ enum MediaLocalFileArtwork {
     private static func hasMissed(_ key: String) -> Bool {
         missLock.lock()
         defer { missLock.unlock() }
-        return misses.contains(key)
+        guard let expiry = misses[key] else { return false }
+        if expiry > Date() { return true }
+        misses.removeValue(forKey: key)
+        return false
     }
 
     private static func recordMiss(_ key: String) {
         missLock.lock()
         defer { missLock.unlock() }
-        if misses.count > 256 { misses.removeAll() }
-        misses.insert(key)
+        if misses.count >= 256 {
+            misses.removeValue(forKey: misses.min(by: { $0.value < $1.value })?.key ?? key)
+        }
+        misses[key] = Date().addingTimeInterval(missLifetime)
     }
 
     // MARK: Permission
@@ -77,7 +83,6 @@ enum MediaLocalFileArtwork {
 
     private static func requestFolderAccessIfNeeded() async {
         guard !UserDefaults.standard.bool(forKey: accessKey) else { return }
-        UserDefaults.standard.set(true, forKey: accessKey)
         await Task.detached(priority: .utility) {
             let fm = FileManager.default
             let home = fm.homeDirectoryForCurrentUser
@@ -90,6 +95,7 @@ enum MediaLocalFileArtwork {
                 )
             }
         }.value
+        UserDefaults.standard.set(true, forKey: accessKey)
         MediaPayloadLog.note("localArtwork: requested folder access")
     }
 
@@ -158,11 +164,9 @@ enum MediaLocalFileArtwork {
 
     /// When several files match, the artist tag picks between them.
     private static func pick(from items: [NSMetadataItem], artist: String) -> URL? {
-        var fallback: URL?
         for item in items {
             guard let path = item.value(forAttribute: NSMetadataItemPathKey as String) as? String else { continue }
             let url = URL(fileURLWithPath: path)
-            if fallback == nil { fallback = url }
             guard !artist.isEmpty else { return url }
             let authors = (item.value(forAttribute: NSMetadataItemAuthorsKey as String) as? [String]) ?? []
             if authors.contains(where: {
@@ -171,7 +175,9 @@ enum MediaLocalFileArtwork {
                 return url
             }
         }
-        return fallback
+        // Same-title files by a different artist are not evidence of this
+        // track's cover. An empty result is better than confidently wrong art.
+        return nil
     }
 
     // MARK: Reading the tag

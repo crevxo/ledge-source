@@ -9,6 +9,7 @@ struct SystemEventsSettingsView: View {
     @AppStorage("batteryLiveActivity") private var batteryLiveActivity = true
     @AppStorage("systemEvents.showBatteryPercentAlways") private var showPercentAlways = false
     @AppStorage("systemEvents.lowBatteryAlerts") private var lowBatteryAlerts = true
+    // On by default. macOS asks for Bluetooth access the first time it starts.
     @AppStorage("systemEvents.bluetoothLiveActivity") private var bluetoothLiveActivity = true
 
     @ObservedObject private var battery = BatteryMonitor.shared

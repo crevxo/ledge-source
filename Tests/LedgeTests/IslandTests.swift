@@ -32,6 +32,14 @@ final class IslandTests: XCTestCase {
         XCTAssertEqual(TransferMath.fraction([]), 0)
     }
 
+    func testMixedTransferSizesDoNotHideUnfinishedTransfers() {
+        let fraction = TransferMath.fraction([
+            transfer("known", done: 100, total: 100, fraction: 1),
+            transfer("unknown", done: 0, total: 0, fraction: 0),
+        ])
+        XCTAssertEqual(fraction, 0.5, accuracy: 0.0001)
+    }
+
     /// With room for one number, show the bud that will run out first.
     func testBluetoothHeadlineUsesLowerBud() {
         XCTAssertEqual(BluetoothBattery(left: 72, right: 40, caseLevel: 90, single: nil).headline, 40)

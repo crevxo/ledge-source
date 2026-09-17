@@ -91,6 +91,7 @@ final class SystemAudioMeter: ObservableObject {
     private var aggregateID = AudioObjectID(kAudioObjectUnknown)
     private var ioProcID: AudioDeviceIOProcID?
     private let audioQueue = DispatchQueue(label: "com.santiago.ledge.audio-meter", qos: .userInteractive)
+    nonisolated private let audioStateLock = NSLock()
 
     // MARK: Analysis state
     //
@@ -109,6 +110,7 @@ final class SystemAudioMeter: ObservableObject {
     /// output switches to AirPods — so arriving buffers alone do not prove the
     /// tap is hearing anything.
     nonisolated(unsafe) private var lastSignal = DispatchTime(uptimeNanoseconds: 0)
+    nonisolated(unsafe) private var captureGeneration = 0
     /// Rolling window of mono samples awaiting the next transform.
     nonisolated(unsafe) private var window = [Float](repeating: 0, count: Spectrum.fftSize)
     nonisolated(unsafe) private var windowFill = 0
@@ -222,6 +224,10 @@ final class SystemAudioMeter: ObservableObject {
     private func checkForStalledTap() {
         guard isCapturing, users > 0 else { return }
         let now = DispatchTime.now().uptimeNanoseconds
+        audioStateLock.lock()
+        let lastBuffer = self.lastBuffer
+        let lastSignal = self.lastSignal
+        audioStateLock.unlock()
         let idle = Double(now &- lastBuffer.uptimeNanoseconds) / 1_000_000_000
         guard idle > Self.stallThreshold else {
             let silent = Double(now &- lastSignal.uptimeNanoseconds) / 1_000_000_000
@@ -240,7 +246,9 @@ final class SystemAudioMeter: ObservableObject {
             // Bars must go flat now. Continuing to show the last levels, or a
             // synthetic animation, would claim we can hear something we cannot.
             isReceivingAudio = false
+            audioStateLock.lock()
             hasDeliveredAudio = false
+            audioStateLock.unlock()
         }
         status = "No audio is playing through this Mac. If the track is on another device, there is nothing to capture."
         rebuildWithBackoff()
@@ -261,6 +269,12 @@ final class SystemAudioMeter: ObservableObject {
         rebuildAttempts = 0
         nextRebuildAfter = .distantPast
         status = "Waveform follows outgoing system audio."
+    }
+
+    private func isCurrentCapture(_ generation: Int) -> Bool {
+        audioStateLock.lock()
+        defer { audioStateLock.unlock() }
+        return isCapturing && captureGeneration == generation
     }
 
     private func start() {
@@ -312,7 +326,10 @@ final class SystemAudioMeter: ObservableObject {
         windowFill = 0
         smoothed = [Float](repeating: 0, count: Spectrum.bandCount)
         resetAdaptiveWindow()
+        audioStateLock.lock()
+        captureGeneration += 1
         hasDeliveredAudio = false
+        audioStateLock.unlock()
         isReceivingAudio = false
 
         var newIOProc: AudioDeviceIOProcID?
@@ -332,20 +349,30 @@ final class SystemAudioMeter: ObservableObject {
             return
         }
         isCapturing = true
+        audioStateLock.lock()
         lastBuffer = DispatchTime.now()
         lastSignal = lastBuffer
+        audioStateLock.unlock()
         observeOutputDeviceChanges()
         status = "Waveform follows outgoing system audio."
         startWatchdog()
     }
 
     private nonisolated func consume(_ inputData: UnsafePointer<AudioBufferList>) {
-        appendSamples(inputData)
+        let hasSignal = appendSamples(inputData)
         let now = DispatchTime.now()
+        audioStateLock.lock()
         lastBuffer = now
-        if !hasDeliveredAudio {
-            hasDeliveredAudio = true
-            Task { @MainActor [weak self] in self?.audioDidArrive() }
+        if hasSignal { lastSignal = now }
+        let firstBuffer = !hasDeliveredAudio
+        hasDeliveredAudio = true
+        let generation = captureGeneration
+        audioStateLock.unlock()
+        if firstBuffer {
+            Task { @MainActor [weak self] in
+                guard let self, self.isCurrentCapture(generation) else { return }
+                self.audioDidArrive()
+            }
         }
 
         guard now.uptimeNanoseconds - lastPublish.uptimeNanoseconds >= 16_000_000 else { return }
@@ -353,16 +380,19 @@ final class SystemAudioMeter: ObservableObject {
         lastPublish = now
 
         let reduced = analyzeWindow(using: fft)
-        Task { @MainActor [weak self] in self?.levels = reduced }
+        Task { @MainActor [weak self] in
+            guard let self, self.isCurrentCapture(generation) else { return }
+            self.levels = reduced
+        }
     }
 
     /// Mixes the incoming buffer down to mono and slides it into the window.
-    private nonisolated func appendSamples(_ inputData: UnsafePointer<AudioBufferList>) {
+    private nonisolated func appendSamples(_ inputData: UnsafePointer<AudioBufferList>) -> Bool {
         let list = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: inputData))
-        guard let first = list.first, let data = first.mData else { return }
+        guard let first = list.first, let data = first.mData else { return false }
         let channels = max(1, Int(first.mNumberChannels))
         let frames = Int(first.mDataByteSize) / MemoryLayout<Float>.size / channels
-        guard frames > 0 else { return }
+        guard frames > 0 else { return false }
         let samples = data.assumingMemoryBound(to: Float.self)
 
         var mono = [Float](repeating: 0, count: frames)
@@ -387,7 +417,7 @@ final class SystemAudioMeter: ObservableObject {
             }
         }
 
-        if vDSP.maximumMagnitude(mono) > 1e-5 { lastSignal = DispatchTime.now() }
+        let hasSignal = vDSP.maximumMagnitude(mono) > 1e-5
 
         if frames >= Spectrum.fftSize {
             window.replaceSubrange(0..<Spectrum.fftSize, with: mono[(frames - Spectrum.fftSize)...])
@@ -397,6 +427,7 @@ final class SystemAudioMeter: ObservableObject {
             window.append(contentsOf: mono)
             windowFill = min(Spectrum.fftSize, windowFill + frames)
         }
+        return hasSignal
     }
 
     private nonisolated func analyzeWindow(using fft: vDSP.FFT<DSPSplitComplex>) -> [Float] {
@@ -512,16 +543,23 @@ final class SystemAudioMeter: ObservableObject {
             _ = AudioHardwareDestroyProcessTap(tapID)
         }
         tapID = AudioObjectID(kAudioObjectUnknown)
+        // Stop the callback before mutating its analysis buffers. The queue
+        // barrier also waits out a callback already in flight.
+        audioQueue.sync {
+            windowFill = 0
+            smoothed = [Float](repeating: 0, count: Spectrum.bandCount)
+            resetAdaptiveWindow()
+        }
+        audioStateLock.lock()
+        captureGeneration += 1
+        hasDeliveredAudio = false
+        audioStateLock.unlock()
         teardownTask?.cancel()
         teardownTask = nil
         watchdogTask?.cancel()
         watchdogTask = nil
         isCapturing = false
         isReceivingAudio = false
-        hasDeliveredAudio = false
-        windowFill = 0
-        smoothed = [Float](repeating: 0, count: Spectrum.bandCount)
-        resetAdaptiveWindow()
         levels = [Float](repeating: 0.08, count: Spectrum.bandCount)
         if users == 0 { status = "Real waveform is idle." }
     }
