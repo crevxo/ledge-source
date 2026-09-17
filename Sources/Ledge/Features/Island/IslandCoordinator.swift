@@ -278,7 +278,10 @@ final class IslandCoordinator: ObservableObject {
         guard let duration else { return }
         alertTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(duration))
-            guard let self, !Task.isCancelled, self.alert == next else { return }
+            // Compared by key, not full equality: an alert refreshed in place
+            // (AirPods battery arriving a moment after connect) is still the
+            // same alert and must still time out.
+            guard let self, !Task.isCancelled, self.alert?.key == next.key else { return }
             self.dismissAlert()
         }
     }
