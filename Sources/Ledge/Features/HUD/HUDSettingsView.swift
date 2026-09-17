@@ -8,54 +8,29 @@ struct HUDSettingsView: View {
     @ObservedObject private var brightnessManager = HUDBrightnessManager.shared
     @AppStorage(SneakPeekCoordinator.showOnExternalChangeKey) private var showOnExternalChange = true
 
-    /// Exposed separately so a combined pane can host these sections
-    /// inside its own Form. Nested Forms render badly.
-    @ViewBuilder var sections: some View {
-        Section {
-            Toggle("Replace system HUD", isOn: replaceSystemHUDBinding)
-            Text("Volume, brightness and mute changes appear inside the notch instead of the system bezel. Media keys are intercepted while this is on; turning it off restores the standard macOS HUD immediately.")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-            if settings.replaceSystemHUD {
+    /// Rows only, so the Live Activities list can host them in its section.
+    @ViewBuilder var rows: some View {
+        Toggle("Volume and brightness", isOn: replaceSystemHUDBinding)
+        if settings.replaceSystemHUD {
+            Toggle("Also when changed outside Ledge", isOn: $showOnExternalChange)
+                .padding(.leading, 16)
+            if !interceptor.axStatus {
                 accessibilityStatusRow
-                if interceptor.axStatus && interceptor.tapCreationFailed {
-                    statusRow(
-                        symbol: "exclamationmark.triangle.fill",
-                        color: .orange,
-                        text: "Could not install the media-key event tap. Try toggling the setting off and on, or relaunch Ledge."
-                    )
-                }
+            } else if interceptor.tapCreationFailed {
+                statusRow(symbol: "exclamationmark.triangle.fill", color: .orange,
+                          text: "Couldn't take over the media keys. Toggle this off and on, or relaunch Ledge.")
             }
-        } header: {
-            Text("System HUD")
-        }
-
-        Section {
-            Toggle("Show HUD when volume changes externally", isOn: $showOnExternalChange)
-            Text("Also shows the notch HUD when volume or mute is changed by another app, AirPods, an external keyboard, or the menu-bar slider.")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-        } header: {
-            Text("External changes")
-        }
-
-        if !brightnessManager.isAvailable {
-            Section {
-                statusRow(
-                    symbol: "sun.max.trianglebadge.exclamationmark",
-                    color: .secondary,
-                    text: "Display brightness control is unavailable on this Mac; brightness keys are passed through to the system."
-                )
+            if !brightnessManager.isAvailable {
+                statusRow(symbol: "sun.max.trianglebadge.exclamationmark", color: .secondary,
+                          text: "Brightness can't be controlled on this Mac; its keys go to macOS.")
             }
         }
     }
 
     var body: some View {
-        Form { sections }
+        Form { Section { rows } }
             .formStyle(.grouped)
-        .onAppear {
-            interceptor.refreshPermissionStatus()
-    }
+            .onAppear { interceptor.refreshPermissionStatus() }
     }
 
     // MARK: - Bindings
@@ -79,22 +54,16 @@ struct HUDSettingsView: View {
     @ViewBuilder
     private var accessibilityStatusRow: some View {
         if interceptor.axStatus {
-            statusRow(
-                symbol: "checkmark.circle.fill",
-                color: .green,
-                text: "Accessibility access granted"
-            )
+            EmptyView()
         } else {
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
-                Text("Accessibility access is required to intercept media keys")
+                Text("Needs Accessibility access")
                     .font(.system(size: 12))
                 Spacer()
-                Button("Grant Access…") {
+                Button("Grant…") {
                     interceptor.requestPermission()
-                }
-                Button("Open System Settings") {
                     openAccessibilitySettings()
                 }
             }

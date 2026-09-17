@@ -13,8 +13,8 @@ struct HUDWingLeftView: View {
                 .frame(width: 20, alignment: .center)
                 .contentTransition(.symbolEffect(.replace))
             Text(label)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             Spacer(minLength: 0)
@@ -65,10 +65,15 @@ struct HUDWingRightView: View {
         GeometryReader { geo in
             let width = max(geo.size.width, 1)
             ZStack(alignment: .leading) {
+                // A dark track under a solid white fill reads on dark glass,
+                // light glass and the black notch alike; semantic colours
+                // came out as a washed-out grey on glass.
+                ZStack {
+                    Capsule().fill(Color.black.opacity(0.35))
+                    Capsule().fill(Color.white.opacity(0.14))
+                }
                 Capsule()
-                    .fill(.primary.opacity(0.2))
-                Capsule()
-                    .fill(.primary.opacity(isDimmed ? 0.4 : 1))
+                    .fill(Color.white.opacity(isDimmed ? 0.45 : 1))
                     .frame(width: width * CGFloat(min(max(peek.value, 0), 1)))
             }
             .frame(height: barHeight)

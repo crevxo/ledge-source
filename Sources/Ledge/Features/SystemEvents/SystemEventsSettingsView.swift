@@ -7,66 +7,32 @@ struct SystemEventsSettingsView: View {
     // "batteryLiveActivity" is the shared master toggle also exposed by
     // SettingsStore / LiveActivitySettingsView — same UserDefaults key on purpose.
     @AppStorage("batteryLiveActivity") private var batteryLiveActivity = true
-    @AppStorage("systemEvents.showBatteryPercentAlways") private var showPercentAlways = false
     @AppStorage("systemEvents.lowBatteryAlerts") private var lowBatteryAlerts = true
     // On by default. macOS asks for Bluetooth access the first time it starts.
     @AppStorage("systemEvents.bluetoothLiveActivity") private var bluetoothLiveActivity = true
 
-    @ObservedObject private var battery = BatteryMonitor.shared
     @ObservedObject private var bluetooth = BluetoothMonitor.shared
 
-    /// Exposed separately so a combined pane can host these sections
-    /// inside its own Form. Nested Forms render badly.
-    @ViewBuilder var sections: some View {
-        Section {
-            Toggle("Battery live activity", isOn: $batteryLiveActivity)
-            Toggle("Always show percentage", isOn: $showPercentAlways)
-            Toggle("Low battery alerts", isOn: $lowBatteryAlerts)
-                .disabled(!batteryLiveActivity)
-        } header: {
-            Text("Battery")
-        } footer: {
-            Text("Shows charging, unplugged, fully charged and low battery (20% / 10%) events beside the notch. Low Power Mode changes are shown too.")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+    /// Rows only, so the Live Activities list can host them in its section.
+    @ViewBuilder var rows: some View {
+        Toggle("Charging and battery", isOn: $batteryLiveActivity)
+        if batteryLiveActivity {
+            Toggle("Low battery at 20% and 10%", isOn: $lowBatteryAlerts)
+                .padding(.leading, 16)
         }
-
-        Section {
-            Toggle("Bluetooth live activity", isOn: $bluetoothLiveActivity)
-            if bluetooth.permissionDenied {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.yellow)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Bluetooth access is disabled for Ledge, so device events can't be detected.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                        Button("Open Privacy Settings…") {
-                            BluetoothMonitor.openBluetoothPrivacySettings()
-                        }
-                        .font(.system(size: 12))
-                    }
-                }
-                .padding(.vertical, 2)
-            } else if !bluetooth.connectedDeviceNames.isEmpty {
-                LabeledContent("Connected now") {
-                    Text(bluetooth.connectedDeviceNames.joined(separator: ", "))
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.trailing)
-                }
+        Toggle("Bluetooth and AirPods", isOn: $bluetoothLiveActivity)
+        if bluetoothLiveActivity, bluetooth.permissionDenied {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+                Text("Bluetooth access is off for Ledge").font(.system(size: 12))
+                Spacer()
+                Button("Open Settings…") { BluetoothMonitor.openBluetoothPrivacySettings() }
             }
-        } header: {
-            Text("Bluetooth")
-        } footer: {
-            Text("Shows device connect and disconnect events beside the notch.")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
         }
     }
 
     var body: some View {
-        Form { sections }
+        Form { Section { rows } }
             .formStyle(.grouped)
         .onAppear {
             // Picks up a permission change made while the pane was closed.

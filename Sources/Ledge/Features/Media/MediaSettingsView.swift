@@ -26,9 +26,8 @@ struct MediaSettingsView: View {
 
     var body: some View {
         Form {
-            Section("Now Playing") {
-                Toggle("Show media controls", isOn: $manager.mediaEnabled)
-
+            Section {
+                Toggle("Media player", isOn: $manager.mediaEnabled)
                 Picker("Show media from", selection: Binding(
                     get: { manager.sourceFilter },
                     set: { manager.sourceFilter = $0 }
@@ -37,56 +36,37 @@ struct MediaSettingsView: View {
                         Text(filter.displayName).tag(filter)
                     }
                 }
-                .disabled(!manager.mediaEnabled)
-
-                // One picker instead of two dependent toggles, and the wing's
-                // copy of the same choice now lives here beside it rather than
-                // in a separate pane.
                 Picker("Waveform", selection: waveformStyle) {
                     Text("Off").tag(WaveformStyle.off)
                     Text("Animated").tag(WaveformStyle.animated)
-                    Text("Live audio levels").tag(WaveformStyle.live)
+                    Text("Live audio").tag(WaveformStyle.live)
                 }
-                .disabled(!manager.mediaEnabled)
-                Toggle("Live levels in the notch wings too", isOn: $wingLiveLevels)
-                    .disabled(!manager.mediaEnabled || !realAudioWaveform)
-                Text("Live levels need macOS Recording permission, and the wings hold that open for as long as a track plays. The animated waveform never asks and costs nothing.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Toggle("Look up missing artwork online", isOn: $manager.remoteArtworkEnabled)
-                    .disabled(!manager.mediaEnabled)
-                Text("Some tracks carry no artwork — a local file played through Spotify shows a cover in Spotify's own window but publishes none. This looks the release up by artist and album on MusicBrainz. Nothing else about your listening is sent.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if realAudioWaveform, manager.showVisualizer {
+                    Toggle("Live audio in the notch too", isOn: $wingLiveLevels)
+                        .padding(.leading, 16)
+                }
                 Toggle("Synced lyrics", isOn: $lyricsEnabled)
-                    .disabled(!manager.mediaEnabled)
+                Toggle("Find missing artwork online", isOn: $manager.remoteArtworkEnabled)
+            } footer: {
+                Text("Live audio needs Recording permission. Missing artwork is looked up on MusicBrainz by artist and album only.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
+            .disabled(!manager.mediaEnabled)
 
-            Section("Status") {
-                statusRow(
-                    ok: manager.adapterResourcesAvailable,
-                    okText: "MediaRemote adapter available",
-                    failText: "MediaRemote adapter not bundled — using app-specific fallback only"
-                )
-                if manager.usingScriptFallback {
-                    statusRow(
-                        ok: true,
-                        okText: "Using AppleScript fallback (\(manager.playback?.appName ?? "Spotify / Apple Music"))",
-                        failText: ""
-                    )
-                }
-                if manager.automationPermissionDenied {
-                    HStack {
-                        statusRow(
-                            ok: false,
-                            okText: "",
-                            failText: "Automation access denied for Spotify / Music"
-                        )
-                        Spacer()
-                        Button("Open Settings") {
-                            manager.openAutomationSettings()
+            // Only when something is wrong; a healthy setup has nothing to say.
+            if !manager.adapterResourcesAvailable || manager.automationPermissionDenied {
+                Section {
+                    if !manager.adapterResourcesAvailable {
+                        statusRow(ok: false, okText: "", failText: "Now-playing adapter missing; using the Spotify and Music fallback")
+                    }
+                    if manager.automationPermissionDenied {
+                        HStack {
+                            statusRow(ok: false, okText: "", failText: "Spotify or Music control was denied")
+                            Spacer()
+                            Button("Open Settings") { manager.openAutomationSettings() }
+                                .controlSize(.small)
                         }
-                        .controlSize(.small)
                     }
                 }
             }

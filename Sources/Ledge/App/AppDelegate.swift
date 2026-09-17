@@ -235,6 +235,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 )), for: 3)
             default: break
             }
+        } else if command.hasPrefix("settings") {
+            if command.hasPrefix("settings:") {
+                UserDefaults.standard.set(String(command.dropFirst("settings:".count)), forKey: "settings.tab")
+            }
+            openSettings()
         } else if command == "close" {
             controller.viewModel.close()
         } else if command.hasPrefix("snapshot:") {
@@ -344,7 +349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controllers.forEach { $0.viewModel.closeImmediately() }
         if settingsWindow == nil {
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 700, height: 540),
+                contentRect: NSRect(x: 0, y: 0, width: 620, height: 640),
                 styleMask: [.titled, .closable, .miniaturizable],
                 backing: .buffered,
                 defer: false
