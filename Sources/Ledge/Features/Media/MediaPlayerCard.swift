@@ -96,17 +96,17 @@ struct MediaPlayerCard: View {
                     .resizable()
                     .aspectRatio(contentMode: .fill)
                     .frame(width: size, height: size)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 7.5, style: .continuous))
                     .shadow(color: manager.artworkTint.opacity(0.5), radius: 24, y: 2)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        RoundedRectangle(cornerRadius: 7.5, style: .continuous)
                             .stroke(Color.white.opacity(0.1), lineWidth: 1)
                     )
             } else {
                 // Some tracks genuinely have no artwork anywhere — a local file
                 // with no embedded image. The source app's icon at least says
                 // what is playing this, which a generic note does not.
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: 7.5, style: .continuous)
                     .fill(Color.white.opacity(0.08))
                     .frame(width: size, height: size)
                     .overlay {
