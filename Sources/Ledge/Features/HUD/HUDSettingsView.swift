@@ -1,21 +1,27 @@
 import SwiftUI
 
-/// Settings pane for the system-HUD replacement. Add as a tab/section in the
-/// settings window.
+/// Volume and brightness rows for the Live Activities section. A real view,
+/// so it observes its own state; a Form flattens it into separate rows.
 struct HUDSettingsView: View {
     @ObservedObject private var settings = SettingsStore.shared
     @ObservedObject private var interceptor = MediaKeyInterceptor.shared
     @ObservedObject private var brightnessManager = HUDBrightnessManager.shared
-    @AppStorage(SneakPeekCoordinator.showOnExternalChangeKey) private var showOnExternalChange = true
 
-    /// Rows only, so the Live Activities list can host them in its section.
-    @ViewBuilder var rows: some View {
+    var body: some View {
         Toggle("Volume and brightness", isOn: replaceSystemHUDBinding)
         if settings.replaceSystemHUD {
-            Toggle("Also when changed outside Ledge", isOn: $showOnExternalChange)
+            Toggle("Also when changed outside Ledge", isOn: $settings.showHUDOnExternalChange)
                 .padding(.leading, 16)
             if !interceptor.axStatus {
-                accessibilityStatusRow
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Text("Needs Accessibility access")
+                        .font(.system(size: 12))
+                    Spacer()
+                    Button("Grant…") { interceptor.requestPermission() }
+                    Button("Open Settings") { openAccessibilitySettings() }
+                }
             } else if interceptor.tapCreationFailed {
                 statusRow(symbol: "exclamationmark.triangle.fill", color: .orange,
                           text: "Couldn't take over the media keys. Toggle this off and on, or relaunch Ledge.")
@@ -27,11 +33,6 @@ struct HUDSettingsView: View {
         }
     }
 
-    var body: some View {
-        Form { Section { rows } }
-            .formStyle(.grouped)
-            .onAppear { interceptor.refreshPermissionStatus() }
-    }
 
     // MARK: - Bindings
 
@@ -50,25 +51,6 @@ struct HUDSettingsView: View {
     }
 
     // MARK: - Rows
-
-    @ViewBuilder
-    private var accessibilityStatusRow: some View {
-        if interceptor.axStatus {
-            EmptyView()
-        } else {
-            HStack(spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
-                Text("Needs Accessibility access")
-                    .font(.system(size: 12))
-                Spacer()
-                Button("Grant…") {
-                    interceptor.requestPermission()
-                    openAccessibilitySettings()
-                }
-            }
-        }
-    }
 
     private func statusRow(symbol: String, color: Color, text: String) -> some View {
         HStack(spacing: 8) {

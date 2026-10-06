@@ -216,7 +216,7 @@ final class BatteryMonitor: ObservableObject {
     }
 
     private var lowBatteryAlertsEnabled: Bool {
-        (UserDefaults.standard.object(forKey: "systemEvents.lowBatteryAlerts") as? Bool) ?? true
+        SettingsStore.shared.lowBatteryAlerts
     }
 
     // MARK: Event queue (1 s spacing)

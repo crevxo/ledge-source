@@ -36,8 +36,8 @@ struct GeneralSettingsView: View {
                     slider("Hover delay", $settings.hoverDelay)
                 }
                 slider("Close delay", $settings.closeDelay)
-                Toggle("Swipe to open or close", isOn: gesture($settings.openCloseGestures))
-                Toggle("Swipe to change tracks", isOn: gesture($settings.mediaGestures))
+                Toggle("Swipe to open or close", isOn: $settings.openCloseGestures)
+                Toggle("Swipe to change tracks", isOn: $settings.mediaGestures)
                 Toggle("Haptic feedback", isOn: $settings.hapticFeedback)
                 LabeledContent("Shortcut", value: "⌥⌘N")
             }
@@ -146,23 +146,11 @@ struct GeneralSettingsView: View {
         }
     }
 
-    /// The old "Allow gestures" master switch is gone; turning either swipe on
-    /// re-enables it so a previously disabled master cannot silently win.
-    private func gesture(_ binding: Binding<Bool>) -> Binding<Bool> {
-        Binding(
-            get: { settings.allowGestures && binding.wrappedValue },
-            set: { enabled in
-                binding.wrappedValue = enabled
-                if enabled { settings.allowGestures = true }
-            }
-        )
-    }
 }
 
 /// Every live activity and alert on one page.
 struct ActivitiesSettingsView: View {
     @EnvironmentObject private var settings: SettingsStore
-    @AppStorage("island.alertStyle") private var selectedAlertStyle: SettingsStore.AlertStyle = .pill
 
     var body: some View {
         Form {
@@ -173,11 +161,8 @@ struct ActivitiesSettingsView: View {
             Section("Alert style") {
                 HStack(spacing: 14) {
                     ForEach(SettingsStore.AlertStyle.allCases) { style in
-                        AlertStylePreview(style: style, isSelected: selectedAlertStyle == style)
-                            .onTapGesture {
-                                settings.alertStyle = style
-                                selectedAlertStyle = style
-                            }
+                        AlertStylePreview(style: style, isSelected: settings.alertStyle == style)
+                            .onTapGesture { settings.alertStyle = style }
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -204,9 +189,9 @@ struct ActivitiesSettingsView: View {
             .disabled(!settings.liveActivitiesEnabled)
 
             Section("Alerts") {
-                SystemEventsSettingsView().rows
+                SystemEventsSettingsView()
                 Toggle("Caps Lock", isOn: $settings.capsLockAlerts)
-                HUDSettingsView().rows
+                HUDSettingsView()
             }
             .disabled(!settings.liveActivitiesEnabled)
         }

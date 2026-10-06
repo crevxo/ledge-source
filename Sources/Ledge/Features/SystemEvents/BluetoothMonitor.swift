@@ -143,7 +143,9 @@ final class BluetoothMonitor: NSObject, ObservableObject {
     /// starts monitoring if newly allowed.
     func retryAfterPermissionChange() {
         refreshPermissionState()
-        if !permissionDenied, started {
+        // Restart only a monitor that permission stopped before it registered;
+        // restarting a running one would stack a second connect registration.
+        if !permissionDenied, started, connectNotification == nil, pollTimer == nil {
             started = false
             start()
         }
@@ -274,7 +276,7 @@ final class BluetoothMonitor: NSObject, ObservableObject {
     }
 
     private var bluetoothLiveActivityEnabled: Bool {
-        (UserDefaults.standard.object(forKey: "systemEvents.bluetoothLiveActivity") as? Bool) ?? true
+        SettingsStore.shared.bluetoothLiveActivity
     }
 
     private func emit(for device: IOBluetoothDevice, connected: Bool) {

@@ -53,7 +53,7 @@ final class SneakPeekCoordinator: ObservableObject {
     /// Called by the managers when a change originated outside the app.
     /// Honors the "show on external change" setting.
     func showExternalChange(type: SneakPeekType, value: Float) {
-        guard UserDefaults.standard.bool(forKey: Self.showOnExternalChangeKey) else { return }
+        guard SettingsStore.shared.showHUDOnExternalChange else { return }
         show(type: type, value: value, source: .external)
     }
 

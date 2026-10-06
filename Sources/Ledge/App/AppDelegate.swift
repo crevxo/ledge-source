@@ -92,7 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// On unless the user turned it off. The first start triggers the macOS
     /// Bluetooth prompt, which is why startup defers it by a few seconds.
     private static var bluetoothExplicitlyWanted: Bool {
-        (UserDefaults.standard.object(forKey: "systemEvents.bluetoothLiveActivity") as? Bool) ?? true
+        SettingsStore.shared.bluetoothLiveActivity
     }
 
     private func wireIntegrations() {

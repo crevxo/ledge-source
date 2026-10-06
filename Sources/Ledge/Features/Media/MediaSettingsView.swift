@@ -28,6 +28,9 @@ struct MediaSettingsView: View {
         Form {
             Section {
                 Toggle("Media player", isOn: $manager.mediaEnabled)
+            }
+
+            Section {
                 Picker("Show media from", selection: Binding(
                     get: { manager.sourceFilter },
                     set: { manager.sourceFilter = $0 }

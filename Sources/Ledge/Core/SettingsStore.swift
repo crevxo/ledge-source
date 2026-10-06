@@ -9,7 +9,15 @@ import ServiceManagement
 final class SettingsStore: ObservableObject {
     static let shared = SettingsStore()
 
-    private init() {}
+    private init() {
+        // "Allow gestures" is no longer shown. Fold a disabled master into the
+        // two swipe settings once, so turning one on can't revive the other.
+        if !allowGestures {
+            openCloseGestures = false
+            mediaGestures = false
+            allowGestures = true
+        }
+    }
 
     // MARK: General
     @AppStorage("openOnHover") var openOnHover = true { willSet { objectWillChange.send() } }
@@ -54,6 +62,11 @@ final class SettingsStore: ObservableObject {
     /// indicator lit. The animated waveform costs nothing.
     @AppStorage("liveActivities.wingLiveLevels") var wingLiveAudioLevels = false { willSet { objectWillChange.send() } }
     @AppStorage("batteryLiveActivity") var batteryLiveActivity = true { willSet { objectWillChange.send() } }
+    @AppStorage("systemEvents.lowBatteryAlerts") var lowBatteryAlerts = true { willSet { objectWillChange.send() } }
+    /// macOS asks for Bluetooth access the first time the monitor starts.
+    @AppStorage("systemEvents.bluetoothLiveActivity") var bluetoothLiveActivity = true { willSet { objectWillChange.send() } }
+    /// Show the volume HUD for changes made by other apps, AirPods or the menu bar.
+    @AppStorage("hud.showOnExternalChange") var showHUDOnExternalChange = true { willSet { objectWillChange.send() } }
     /// An app recording from the microphone or camera, with elapsed time.
     @AppStorage("island.capture") var captureActivity = true { willSet { objectWillChange.send() } }
     /// Downloads, AirDrops and Finder copies arriving in Downloads.
