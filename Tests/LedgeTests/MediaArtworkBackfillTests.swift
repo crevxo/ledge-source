@@ -33,4 +33,12 @@ final class MediaArtworkBackfillTests: XCTestCase {
         XCTAssertTrue(query.contains("C%26D"))
         XCTAssertEqual(query.components(separatedBy: "&").count, 3)
     }
+
+    func testSpotifyDJSegmentsAreRecognised() {
+        var dj = MediaPlaybackState(title: "Up next", artist: "DJ X", album: "DJ",
+                                    bundleIdentifier: "com.spotify.client", isPlaying: true, elapsed: 2)
+        XCTAssertTrue(MediaArtworkBackfill.isSpotifyDJ(dj))
+        dj.album = "Icon"
+        XCTAssertFalse(MediaArtworkBackfill.isSpotifyDJ(dj))
+    }
 }

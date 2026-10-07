@@ -36,6 +36,8 @@ enum MediaArtworkBackfill {
     /// Tries a player only when Automation permission already exists, then uses
     /// the optional release lookup. Permission is never requested from here.
     static func artwork(for state: MediaPlaybackState, allowRemote: Bool) async -> Outcome {
+        // The DJ's spoken segments are not tracks and have no cover to find.
+        guard !isSpotifyDJ(state) else { return .notFound }
         if let local = await playerArtwork(forBundleIdentifier: state.bundleIdentifier) {
             return .found(local)
         }
@@ -47,6 +49,11 @@ enum MediaArtworkBackfill {
         }
         guard allowRemote else { return .notFound }
         return await remoteArtwork(artist: state.artist, album: state.album)
+    }
+
+    /// Spotify's DJ reports its voice segments as artist "DJ X" on album "DJ".
+    nonisolated static func isSpotifyDJ(_ state: MediaPlaybackState) -> Bool {
+        state.bundleIdentifier == "com.spotify.client" && state.album == "DJ"
     }
 
     private static func playerArtwork(forBundleIdentifier bundleID: String?) async -> NSImage? {
@@ -119,7 +126,9 @@ enum MediaArtworkBackfill {
             guard let payload = try? JSONDecoder().decode(MusicBrainzSearch.self, from: data) else {
                 return .retryableFailure
             }
-            guard let id = payload.releases.first(where: { $0.score >= 90 })?.id else {
+            guard let id = payload.releases.first(where: {
+                $0.score >= 90 && matches($0, artist: artist, album: album)
+            })?.id else {
                 return .notFound
             }
             return .found(id)
@@ -181,10 +190,37 @@ enum MediaArtworkBackfill {
         return max(1, pixels * 4)
     }
 
+    /// MusicBrainz search is fuzzy: "DJ X" scores 100 against a record by
+    /// "DJ X Ray". The score says how well the words matched, not that this is
+    /// the release being played, so the title and artist must also be the same.
+    private static func matches(_ release: MusicBrainzSearch.Release, artist: String, album: String) -> Bool {
+        guard LyricsManager.normalized(release.title) == LyricsManager.normalized(album) else { return false }
+        let wanted = Set(
+            artist.components(separatedBy: CharacterSet(charactersIn: ",&;"))
+                .map(LyricsManager.normalized)
+                .filter { !$0.isEmpty }
+                + [LyricsManager.normalized(artist)]
+        )
+        return release.credits.contains { wanted.contains(LyricsManager.normalized($0)) }
+    }
+
     private struct MusicBrainzSearch: Decodable {
         struct Release: Decodable {
             let id: String
             let score: Int
+            let title: String
+            let credits: [String]
+
+            private enum CodingKeys: String, CodingKey { case id, score, title, artistCredit = "artist-credit" }
+            private struct Credit: Decodable { let name: String }
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                id = try c.decode(String.self, forKey: .id)
+                score = try c.decode(Int.self, forKey: .score)
+                title = try c.decode(String.self, forKey: .title)
+                credits = ((try? c.decode([Credit].self, forKey: .artistCredit)) ?? []).map(\.name)
+            }
         }
         let releases: [Release]
     }
