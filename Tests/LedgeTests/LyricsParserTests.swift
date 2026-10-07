@@ -15,3 +15,10 @@ final class LyricsParserTests: XCTestCase {
         XCTAssertEqual(lines.first?.text, "Visible")
     }
 }
+
+final class LyricsTitleMatchTests: XCTestCase {
+    func testTitlesMatchIgnoringCaseAndPunctuation() {
+        XCTAssertEqual(LyricsManager.normalized("pure fantasy."), LyricsManager.normalized("Pure Fantasy"))
+        XCTAssertNotEqual(LyricsManager.normalized("pure fantasy"), LyricsManager.normalized("pure fantasy remix"))
+    }
+}

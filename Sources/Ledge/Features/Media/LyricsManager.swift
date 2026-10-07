@@ -83,9 +83,16 @@ final class LyricsManager: ObservableObject {
             guard !Task.isCancelled, loadedIdentity == identity,
                   MusicManager.shared.playback?.trackIdentity == identity else { return }
             guard let http = response as? HTTPURLResponse else { throw LyricsError.invalidResponse }
-            if http.statusCode == 404 { throw LyricsError.notFound }
-            guard (200..<300).contains(http.statusCode) else { throw LyricsError.server(http.statusCode) }
-            let result = try JSONDecoder().decode(LyricsResult.self, from: data)
+            let result: LyricsResult
+            if http.statusCode == 404 {
+                // The exact lookup also requires the length to match within a
+                // couple of seconds, so a radio edit or a version Spotify cut
+                // differently finds nothing. Search by name instead.
+                result = try await Self.searchFallback(for: playback)
+            } else {
+                guard (200..<300).contains(http.statusCode) else { throw LyricsError.server(http.statusCode) }
+                result = try JSONDecoder().decode(LyricsResult.self, from: data)
+            }
             guard loadedIdentity == identity,
                   MusicManager.shared.playback?.trackIdentity == identity else { return }
             cache[identity] = CachedLyrics(result: result, fetchedAt: Date())
@@ -112,6 +119,46 @@ final class LyricsManager: ObservableObject {
 
     /// A 404 is the service's real answer for this track; anything else
     /// (timeout, offline, 5xx) is worth retrying.
+    /// Searches by title and artist and keeps the synced match whose length is
+    /// closest to the playing track. Versions of a song usually share their
+    /// opening, so a near match lines up at least until the edits diverge.
+    private static func searchFallback(for playback: MediaPlaybackState) async throws -> LyricsResult {
+        var components = URLComponents(string: "https://lrclib.net/api/search")!
+        components.queryItems = [
+            URLQueryItem(name: "track_name", value: playback.title),
+            URLQueryItem(name: "artist_name", value: playback.artist),
+        ]
+        guard let url = components.url else { throw LyricsError.invalidRequest }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 8
+        request.setValue(AppMetadata.userAgent, forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw LyricsError.invalidResponse }
+        guard (200..<300).contains(http.statusCode) else { throw LyricsError.server(http.statusCode) }
+        let candidates = try JSONDecoder().decode([SearchResult].self, from: data)
+        let title = normalized(playback.title)
+        let best = candidates
+            .filter { $0.syncedLyrics?.isEmpty == false && normalized($0.trackName) == title }
+            .min { abs(($0.duration ?? 0) - playback.duration) < abs(($1.duration ?? 0) - playback.duration) }
+        guard let best else { throw LyricsError.notFound }
+        return LyricsResult(syncedLyrics: best.syncedLyrics, plainLyrics: best.plainLyrics)
+    }
+
+    /// "pure fantasy." and "Pure Fantasy" are the same song.
+    nonisolated static func normalized(_ title: String) -> String {
+        title.lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+    }
+
+    private struct SearchResult: Decodable {
+        let trackName: String
+        let duration: Double?
+        let syncedLyrics: String?
+        let plainLyrics: String?
+    }
+
     private static func isDefinitiveMiss(_ error: Error) -> Bool {
         if case LyricsError.notFound = error { return true }
         return false

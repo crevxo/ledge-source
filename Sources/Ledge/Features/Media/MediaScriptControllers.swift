@@ -418,6 +418,17 @@ final class MediaScriptPlayerController {
         }
     }
 
+    /// The player's own position in the current track, straight from Spotify
+    /// or Music. Nil for any other player or if the script fails.
+    func playerPosition(bundleID: String?) async -> TimeInterval? {
+        guard let app = PlayerApp.allCases.first(where: { $0.bundleIdentifier == bundleID }),
+              app.isRunning else { return nil }
+        let execution = await Self.execute("tell application \"\(app.scriptTarget)\" to return player position")
+        guard let descriptor = execution.descriptor else { return nil }
+        let value = descriptor.doubleValue
+        return value.isFinite && value >= 0 ? value : nil
+    }
+
     private nonisolated static func execute(_ source: String) async -> ScriptExecution {
         await withCheckedContinuation { continuation in
             scriptQueue.async {

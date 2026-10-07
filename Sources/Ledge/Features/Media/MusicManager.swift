@@ -169,6 +169,8 @@ final class MusicManager: ObservableObject {
         artworkBackfillTask = nil
         artworkBackfillIdentity = nil
         isStalled = false
+        stallVerifyTask?.cancel()
+        stallVerifyTask = nil
         transport.stop()
         scriptController.stop()
         usingScriptFallback = false
@@ -342,6 +344,7 @@ final class MusicManager: ObservableObject {
         playback = state
 
         updateStall(previous: previous, current: state)
+        if isStalled { verifyStall() }
         updateDerived(previous: previous, current: state)
         backfillArtworkIfNeeded(state)
         maybeTriggerQuickPeek(previous: previous, current: state)
@@ -412,6 +415,38 @@ final class MusicManager: ObservableObject {
                  && now.timeIntervalSince(confirmedAt) < 3)
     }
 
+    private var stallVerifyTask: Task<Void, Never>?
+
+    /// Spotify sends few updates while a song simply plays, and around a track
+    /// start it can send two in a row whose positions barely move. That looks
+    /// like a stall, and with no further update the bar stays frozen for the
+    /// rest of the song. So a stall is checked against the player's own
+    /// position: if the song is in fact moving, the position is corrected and
+    /// the stall cleared. A real buffering pause reads the same position and
+    /// stays stalled until it recovers.
+    private func verifyStall() {
+        guard stallVerifyTask == nil, let identity = playback?.trackIdentity else { return }
+        stallVerifyTask = Task { @MainActor [weak self] in
+            defer { self?.stallVerifyTask = nil }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1.5))
+                guard let self, !Task.isCancelled, self.isStalled,
+                      let current = self.playback, current.trackIdentity == identity,
+                      let position = await self.scriptController.playerPosition(bundleID: current.bundleIdentifier)
+                else { return }
+                guard self.isStalled, self.playback?.trackIdentity == identity else { return }
+                if position > current.elapsed + 0.5 {
+                    MediaPayloadLog.note("stall: cleared, player at \(position)s, payload said \(current.elapsed)s")
+                    self.isStalled = false
+                    self.playback?.isStalled = false
+                    self.playback?.elapsed = position
+                    self.playback?.timestamp = Date()
+                    return
+                }
+            }
+        }
+    }
+
     private func updateStall(previous: MediaPlaybackState?, current: MediaPlaybackState?) {
         // Only on an actual transition: `playback` was just assigned and has
         // already published, so writing it unconditionally would cost a second
@@ -441,6 +476,9 @@ final class MusicManager: ObservableObject {
             return
         }
         isStalled = advanced < wallClock * 0.25
+        if isStalled {
+            MediaPayloadLog.note("stall: \(String(format: "%.2f", advanced))s advanced in \(String(format: "%.2f", wallClock))s")
+        }
     }
 
     /// MediaRemote omits artwork for some items — a local file played through
