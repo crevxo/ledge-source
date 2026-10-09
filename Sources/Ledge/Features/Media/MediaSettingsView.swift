@@ -35,7 +35,7 @@ struct MediaSettingsView: View {
                     get: { manager.sourceFilter },
                     set: { manager.sourceFilter = $0 }
                 )) {
-                    ForEach(MediaSourceFilter.allCases) { filter in
+                    ForEach(manager.sourceChoices) { filter in
                         Text(filter.displayName).tag(filter)
                     }
                 }

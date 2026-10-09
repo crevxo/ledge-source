@@ -3,36 +3,43 @@ import Combine
 import SwiftUI
 import MediaRemoteAdapter
 
-/// Which media source the widget is allowed to display/control.
-enum MediaSourceFilter: String, CaseIterable, Identifiable {
-    case any
-    case appleMusic
-    case spotify
+/// Which media source the widget is allowed to display/control: any app, or
+/// one app by bundle identifier. Stored as "any" or the bundle identifier.
+struct MediaSourceFilter: Hashable, Identifiable {
+    let rawValue: String
+
+    init(rawValue: String) {
+        switch rawValue {
+        // Values saved before any app could be chosen.
+        case "spotify": self.rawValue = "com.spotify.client"
+        case "appleMusic": self.rawValue = "com.apple.Music"
+        case "": self.rawValue = "any"
+        default: self.rawValue = rawValue
+        }
+    }
+
+    static let any = MediaSourceFilter(rawValue: "any")
+    static let appleMusic = MediaSourceFilter(rawValue: "com.apple.Music")
+    static let spotify = MediaSourceFilter(rawValue: "com.spotify.client")
 
     var id: String { rawValue }
 
+    var bundleIdentifier: String? { rawValue == "any" ? nil : rawValue }
+
     var displayName: String {
-        switch self {
-        case .any: return "Any app"
-        case .appleMusic: return "Apple Music"
-        case .spotify: return "Spotify"
+        switch rawValue {
+        case "any": return "Any app"
+        case "com.apple.Music": return "Apple Music"
+        case "com.spotify.client": return "Spotify"
+        default:
+            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: rawValue) else { return rawValue }
+            return url.deletingPathExtension().lastPathComponent
         }
     }
 
-    var bundleIdentifier: String? {
-        switch self {
-        case .any: return nil
-        case .appleMusic: return "com.apple.Music"
-        case .spotify: return "com.spotify.client"
-        }
-    }
-
+    /// The AppleScript fallback only knows Spotify and Music.
     var scriptPlayer: MediaScriptPlayerController.PlayerApp? {
-        switch self {
-        case .any: return nil
-        case .appleMusic: return .appleMusic
-        case .spotify: return .spotify
-        }
+        MediaScriptPlayerController.PlayerApp.allCases.first { $0.bundleIdentifier == bundleIdentifier }
     }
 
     func allows(bundleIdentifier: String?) -> Bool {
@@ -94,8 +101,35 @@ final class MusicManager: ObservableObject {
     }
 
     var sourceFilter: MediaSourceFilter {
-        get { MediaSourceFilter(rawValue: restrictToRaw) ?? .any }
+        get { MediaSourceFilter(rawValue: restrictToRaw) }
         set { restrictToRaw = newValue.rawValue }
+    }
+
+    /// Apps that have reported playback, most recent first. Recorded before the
+    /// source filter runs, so an app the filter is currently rejecting still
+    /// turns up in the picker.
+    @Published private(set) var seenSources: [String] =
+        UserDefaults.standard.stringArray(forKey: "media.seenSources") ?? []
+
+    /// What the settings picker offers: the built-ins, every app seen playing,
+    /// and the current choice even if it has not played this run.
+    var sourceChoices: [MediaSourceFilter] {
+        var choices: [MediaSourceFilter] = [.any, .appleMusic, .spotify]
+        for id in seenSources {
+            let choice = MediaSourceFilter(rawValue: id)
+            if !choices.contains(choice) { choices.append(choice) }
+        }
+        if !choices.contains(sourceFilter) { choices.append(sourceFilter) }
+        return choices
+    }
+
+    private func noteSource(_ bundleIdentifier: String?) {
+        guard let bundleIdentifier, !bundleIdentifier.isEmpty,
+              seenSources.first != bundleIdentifier else { return }
+        var next = seenSources.filter { $0 != bundleIdentifier }
+        next.insert(bundleIdentifier, at: 0)
+        seenSources = Array(next.prefix(8))
+        UserDefaults.standard.set(seenSources, forKey: "media.seenSources")
     }
 
     // MARK: Internals
@@ -279,6 +313,7 @@ final class MusicManager: ObservableObject {
                         bypassQueueHold: Bool = false) {
         // Ignore fallback updates while the adapter is authoritative.
         if fromFallback && !usingScriptFallback { return }
+        if let incoming, incoming.hasContent { noteSource(incoming.bundleIdentifier) }
 
         // Spotify DJ pushes its whole upcoming queue through the now-playing
         // feed in a burst after an "up next" segment — several different tracks
