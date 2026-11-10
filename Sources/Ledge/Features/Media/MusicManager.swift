@@ -256,8 +256,17 @@ final class MusicManager: ObservableObject {
         }
         MediaPayloadLog.record(state, isDiff: isDiff)
         adapterRestartAttempts = 0
+        // macOS reports one now-playing app: whichever played last, even a
+        // paused video. When that is not the chosen player, ask Spotify or
+        // Music directly instead of showing nothing.
+        let chosen = state.map { sourceFilter.allows(bundleIdentifier: $0.bundleIdentifier) } ?? false
+        if state?.hasContent == true, !chosen, sourceFilter.scriptPlayer != nil {
+            beginScriptFallbackIfPossible()
+            return
+        }
         if usingScriptFallback {
-            // Adapter came alive — it is strictly better than the fallback.
+            // The chosen player has the slot back; the adapter is strictly better.
+            guard chosen else { return }
             endScriptFallback()
         }
         ingest(state, fromFallback: false)
