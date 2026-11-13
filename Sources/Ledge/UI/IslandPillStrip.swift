@@ -7,7 +7,7 @@ struct IslandPillStrip: View {
     @EnvironmentObject var settings: SettingsStore
     @ObservedObject private var island = IslandCoordinator.shared
 
-    static let bubbleAnimation = Animation.spring(response: 0.42, dampingFraction: 0.76)
+    static let bubbleAnimation = Animation.spring(response: 0.36, dampingFraction: 0.62)
 
     private var shown: IslandAlert? {
         settings.alertStyle == .pill ? island.alert : nil

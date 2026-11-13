@@ -9,7 +9,9 @@ struct ClosedNotchView: View {
     @EnvironmentObject var vm: NotchViewModel
     @ObservedObject private var island = IslandCoordinator.shared
 
-    static let morph = Animation.spring(response: 0.42, dampingFraction: 0.78)
+    /// The iPhone island bounces as it grows and settles as it shrinks (islandcn's appear and alert collapse).
+    static let morph = Animation.spring(response: 0.36, dampingFraction: 0.62)
+    static let retract = Animation.spring(response: 0.4, dampingFraction: 0.84)
 
     /// Kept while the wings retract to nothing, so the content is covered by
     /// the closing shape instead of vanishing before it.
@@ -40,7 +42,7 @@ struct ClosedNotchView: View {
             // Never while opening: this view is torn down as the notch expands,
             // and collapsing the wings first reads as "disappears, then opens".
             guard vm.state == .closed else { return }
-            withAnimation(Self.morph) {
+            withAnimation(next.wingWidth >= vm.wingWidth ? Self.morph : Self.retract) {
                 vm.wingWidth = next.wingWidth
             }
         }

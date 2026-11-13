@@ -106,7 +106,7 @@ final class NotchController: NSObject {
                 } else {
                     // Let the shape finish collapsing before shrinking the
                     // window around it.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.34) { [weak self] in
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
                         guard let self, self.viewModel.state == .closed else { return }
                         self.applyFrame(for: .closed)
                     }
@@ -155,7 +155,7 @@ final class NotchController: NSObject {
                 // Shrinking: wait for the shape to finish collapsing inside the
                 // wider window, or its outer edges are cut off mid-animation.
                 let shrinking = newWidth < self.lastWingWidth
-                DispatchQueue.main.asyncAfter(deadline: .now() + (shrinking ? 0.5 : 0)) { [weak self] in
+                DispatchQueue.main.asyncAfter(deadline: .now() + (shrinking ? 0.48 : 0)) { [weak self] in
                     guard let self, self.viewModel.state == .closed else { return }
                     self.applyFrame(for: .closed)
                 }

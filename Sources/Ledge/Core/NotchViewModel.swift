@@ -81,8 +81,9 @@ final class NotchViewModel: ObservableObject {
         self.settings = settings
     }
 
-    static let openAnimation = Animation.spring(response: 0.38, dampingFraction: 0.8)
-    static let closeAnimation = Animation.spring(response: 0.32, dampingFraction: 0.9)
+    // The iPhone island's expand and collapse curves (islandcn), run about 25% faster.
+    static let openAnimation = Animation.spring(response: 0.39, dampingFraction: 0.824)
+    static let closeAnimation = Animation.spring(response: 0.36, dampingFraction: 0.894)
 
     func open() {
         closeTask?.cancel()
