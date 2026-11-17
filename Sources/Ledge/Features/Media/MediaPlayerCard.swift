@@ -22,13 +22,8 @@ struct MediaPlayerCard: View {
                 emptyState
             }
         }
+        // Sits straight on the notch's black, with no panel of its own.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(LinearGradient(
-                    colors: [manager.artworkTint.opacity(0.16), Color.white.opacity(0.04)],
-                    startPoint: .topLeading, endPoint: .bottomTrailing))
-        )
         .onAppear { manager.refreshSystemVolume() }
         .task(id: "\(manager.playback?.trackIdentity ?? "none")|\(lyrics.lyricsEnabled)") {
             await lyrics.load(for: manager.playback)
@@ -97,7 +92,7 @@ struct MediaPlayerCard: View {
                     .aspectRatio(contentMode: .fill)
                     .frame(width: size, height: size)
                     .clipShape(RoundedRectangle(cornerRadius: 7.5, style: .continuous))
-                    .shadow(color: manager.artworkTint.opacity(0.5), radius: 24, y: 2)
+                    .shadow(color: manager.artworkTint.opacity(0.7), radius: 26, y: 2)
                     .overlay(
                         RoundedRectangle(cornerRadius: 7.5, style: .continuous)
                             .stroke(Color.white.opacity(0.1), lineWidth: 1)
@@ -139,14 +134,6 @@ struct MediaPlayerCard: View {
             Text(playback.appName ?? playback.bundleIdentifier ?? "Now Playing")
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(.white.opacity(0.45))
-            if manager.usingScriptFallback {
-                Text("script")
-                    .font(.system(size: 8, weight: .semibold))
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 1)
-                    .background(Capsule().fill(Color.white.opacity(0.1)))
-                    .foregroundStyle(.white.opacity(0.4))
-            }
             Spacer(minLength: 0)
             if manager.showVisualizer {
                 RealAudioWaveform(

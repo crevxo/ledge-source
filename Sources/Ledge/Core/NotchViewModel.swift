@@ -41,7 +41,7 @@ final class NotchViewModel: ObservableObject {
             return CGSize(width: 480, height: geometry.notchSize.height + 52 + rows * 54)
         }
         if let liveOpenSize { return liveOpenSize }
-        return CGSize(width: max(480, settings.openWidth), height: max(300, settings.openHeight))
+        return CGSize(width: max(480, settings.openWidth), height: max(250, settings.openHeight))
     }
 
     var isResizing: Bool { liveOpenSize != nil }
@@ -50,7 +50,7 @@ final class NotchViewModel: ObservableObject {
     /// panes are built against; the upper ends keep the notch on screen.
     func resizeLimits() -> (width: ClosedRange<CGFloat>, height: ClosedRange<CGFloat>) {
         let screen = geometry.screenFrame
-        return (480...max(480, screen.width - 80), 300...max(300, screen.height - 120))
+        return (480...max(480, screen.width - 80), 250...max(250, screen.height - 120))
     }
 
     /// Commits a dragged size to settings and ends the live override.

@@ -20,8 +20,9 @@ enum MediaArtworkColor {
         }
         let boosted = NSColor(
             hue: h,
-            saturation: min(max(s, 0.35), 0.85),
-            brightness: min(max(b, 0.65), 0.95),
+            // Bright enough to glow on the notch's black: dark covers give dim averages.
+            saturation: min(max(s, 0.45), 0.9),
+            brightness: min(max(b, 0.9), 1.0),
             alpha: 1
         )
         return Color(nsColor: boosted)
