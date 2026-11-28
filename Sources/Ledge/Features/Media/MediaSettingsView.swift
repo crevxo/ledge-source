@@ -50,10 +50,6 @@ struct MediaSettingsView: View {
                 }
                 Toggle("Synced lyrics", isOn: $lyricsEnabled)
                 Toggle("Find missing artwork online", isOn: $manager.remoteArtworkEnabled)
-            } footer: {
-                Text("Live audio needs Recording permission. Missing artwork is looked up on MusicBrainz by artist and album only.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
             .disabled(!manager.mediaEnabled)
 

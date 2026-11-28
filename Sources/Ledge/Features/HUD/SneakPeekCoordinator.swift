@@ -51,9 +51,13 @@ final class SneakPeekCoordinator: ObservableObject {
     }
 
     /// Called by the managers when a change originated outside the app.
-    /// Honors the "show on external change" setting.
+    /// Honors the "show on external change" setting, which only applies while
+    /// the HUD replacement itself is on. With it off, macOS shows its own HUD
+    /// and Ledge must stay out of the way: the sub-setting defaults to true
+    /// and is hidden in that state, so checking it alone isn't enough.
     func showExternalChange(type: SneakPeekType, value: Float) {
-        guard SettingsStore.shared.showHUDOnExternalChange else { return }
+        let settings = SettingsStore.shared
+        guard settings.replaceSystemHUD, settings.showHUDOnExternalChange else { return }
         show(type: type, value: value, source: .external)
     }
 

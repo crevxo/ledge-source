@@ -60,34 +60,25 @@ struct GeneralSettingsView: View {
                 }
             }
 
-            Section {
+            Section("Displays") {
+                Toggle("Show on all displays", isOn: $settings.showOnAllDisplays)
+                Toggle("Simulate a notch on external displays", isOn: $settings.fakeNotchOnExternalDisplays)
+                if settings.fakeNotchOnExternalDisplays {
+                    Toggle("Compact on external displays", isOn: $settings.externalDisplayMinimalMode)
+                }
                 HStack {
-                    Text("Height")
+                    Text("Notch height")
                     Slider(value: $settings.notchHeightOffset, in: -6...6, step: 0.5)
                     Text(String(format: "%+.1f", settings.notchHeightOffset))
                         .monospacedDigit()
                         .frame(width: 34, alignment: .trailing)
                 }
                 HStack {
-                    Text("Width")
+                    Text("Notch width")
                     Slider(value: $settings.notchWidthOffset, in: -20...20, step: 1)
                     Text(String(format: "%+.0f", settings.notchWidthOffset))
                         .monospacedDigit()
                         .frame(width: 34, alignment: .trailing)
-                }
-            } header: {
-                Text("Notch fit")
-            } footer: {
-                Text("Only if the closed notch doesn't sit flush. Drag the open notch's bottom edge to resize it.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("Displays") {
-                Toggle("Show on all displays", isOn: $settings.showOnAllDisplays)
-                Toggle("Simulate a notch on external displays", isOn: $settings.fakeNotchOnExternalDisplays)
-                if settings.fakeNotchOnExternalDisplays {
-                    Toggle("Compact on external displays", isOn: $settings.externalDisplayMinimalMode)
                 }
             }
 
@@ -170,21 +161,11 @@ struct ActivitiesSettingsView: View {
             }
             .disabled(!settings.liveActivitiesEnabled)
 
-            Section("Music") {
-                Toggle("Show music in the notch", isOn: $settings.wrapAroundNotch)
-                Toggle("Announce song changes", isOn: $settings.mediaLiveActivity)
-            }
-            .disabled(!settings.liveActivitiesEnabled)
-
-            Section {
+            Section("Activities") {
+                Toggle("Music in the notch", isOn: $settings.wrapAroundNotch)
+                Toggle("Song changes", isOn: $settings.mediaLiveActivity)
                 Toggle("Microphone and camera", isOn: $settings.captureActivity)
                 Toggle("Downloads and AirDrop", isOn: $settings.transferActivity)
-            } header: {
-                Text("Activities")
-            } footer: {
-                Text("Shows which app is recording and for how long, and files arriving from Safari, Finder or AirDrop. Chrome doesn't report download progress.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
             .disabled(!settings.liveActivitiesEnabled)
 
