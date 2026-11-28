@@ -10,7 +10,9 @@ VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Resourc
 echo "Building universal binary…"
 swift build -c release --arch arm64 --arch x86_64
 
-BUILD=".build/apple/Products/Release"
+# Ask SwiftPM where it put the universal build; the folder moved in newer Xcode
+# (.build/apple/Products/Release before, .build/out/Products/Release now).
+BUILD="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
 APP="dist/Ledge.app"
 
 rm -rf dist
@@ -18,9 +20,11 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Framewor
 cp "$BUILD/Ledge" "$APP/Contents/MacOS/Ledge"
 cp Resources/Info.plist "$APP/Contents/"
 
+shopt -s nullglob
 for bundle in "$BUILD"/*.bundle; do
-  [ -e "$bundle" ] && cp -R "$bundle" "$APP/Contents/Resources/"
+  cp -R "$bundle" "$APP/Contents/Resources/"
 done
+shopt -u nullglob
 
 shopt -s nullglob
 for dylib in "$BUILD"/*.dylib; do
