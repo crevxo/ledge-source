@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>2.0.10</string>
+	<string>2.0.11</string>
 	<key>CFBundleVersion</key>
-	<string>25</string>
+	<string>26</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.6</string>
 	<key>LSUIElement</key>
@@ -30,22 +30,22 @@
 	<string>ledge</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Ledge controls Music and Spotify playback.</string>
-	<key>NSDownloadsFolderUsageDescription</key>
-	<string>Ledge reads the cover art stored inside music files you play, so local tracks show their artwork.</string>
-	<key>NSDocumentsFolderUsageDescription</key>
-	<string>Ledge reads the cover art stored inside music files you play, so local tracks show their artwork.</string>
-	<key>NSDesktopFolderUsageDescription</key>
-	<string>Ledge reads the cover art stored inside music files you play, so local tracks show their artwork.</string>
-	<key>NSRemovableVolumesUsageDescription</key>
-	<string>Ledge reads the cover art stored inside music files you play, so local tracks show their artwork.</string>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>Ledge analyzes outgoing audio only while its real-time music waveform is visible. Audio is never stored.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Ledge shows a notch notification when Bluetooth devices connect or disconnect.</string>
 	<key>NSCameraUseContinuityCameraDeviceType</key>
 	<true/>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Ledge reads the cover art stored inside music files you play, so local tracks show their artwork.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Ledge reads the cover art stored inside music files you play, so local tracks show their artwork.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Ledge reads the cover art stored inside music files you play, so local tracks show their artwork.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Ledge reads the cover art stored inside music files you play, so local tracks show their artwork.</string>
 	<key>NSSupportsAutomaticTermination</key>
 	<false/>
 	<key>NSSupportsSuddenTermination</key>
