@@ -213,10 +213,6 @@ struct MediaPlayerCard: View {
             Text("Nothing playing")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.8))
-            Text("Play something in Music, Spotify, or your browser")
-                .font(.system(size: 11))
-                .foregroundStyle(.white.opacity(0.4))
-                .multilineTextAlignment(.center)
 
             if !manager.adapterResourcesAvailable {
                 Text("MediaRemote adapter not bundled — only Spotify / Apple Music will be detected")
