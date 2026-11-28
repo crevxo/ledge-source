@@ -264,6 +264,57 @@ final class SystemAudioMeter: ObservableObject {
         start()
     }
 
+    // MARK: Source
+
+    /// UserDefaults key for which app the waveform follows. Empty means any
+    /// audio this Mac plays; otherwise a bundle identifier such as
+    /// "com.spotify.client".
+    static let waveformSourceKey = "media.waveformSource"
+
+    static var waveformSource: String {
+        UserDefaults.standard.string(forKey: waveformSourceKey) ?? ""
+    }
+
+    private var sourceRetryTask: Task<Void, Never>?
+
+    private func scheduleSourceRetry() {
+        sourceRetryTask?.cancel()
+        sourceRetryTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard let self, !Task.isCancelled, self.users > 0, !self.isCapturing else { return }
+            self.start()
+        }
+    }
+
+    /// Rebuilds the tap for a newly chosen source, if one is in use.
+    func sourceDidChange() {
+        guard users > 0 else { return }
+        rebuildAttempts = 0
+        nextRebuildAfter = .distantPast
+        stop()
+        start()
+    }
+
+    /// Core Audio process objects belonging to an app. Helper processes count
+    /// too ("com.google.Chrome.helper"), since browsers play audio from them.
+    @available(macOS 14.2, *)
+    private static func processObjects(matching bundleID: String) -> [AudioObjectID] {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyProcessObjectList,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr, size > 0 else { return [] }
+        var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &ids) == noErr else { return [] }
+        return ids.filter { id in
+            guard let processBundle = stringProperty(id, selector: kAudioProcessPropertyBundleID) else { return false }
+            return processBundle == bundleID || processBundle.hasPrefix(bundleID + ".")
+        }
+    }
+
     private func audioDidArrive() {
         isReceivingAudio = true
         rebuildAttempts = 0
@@ -283,7 +334,23 @@ final class SystemAudioMeter: ObservableObject {
             return
         }
         guard !isCapturing else { return }
-        let description = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
+        sourceRetryTask?.cancel()
+        sourceRetryTask = nil
+        let source = Self.waveformSource
+        let description: CATapDescription
+        if source.isEmpty {
+            description = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
+        } else {
+            let processes = Self.processObjects(matching: source)
+            guard !processes.isEmpty else {
+                // The app isn't running or hasn't opened audio yet. Look again
+                // shortly rather than falling back to everything.
+                status = "The chosen app isn't playing audio."
+                scheduleSourceRetry()
+                return
+            }
+            description = CATapDescription(stereoMixdownOfProcesses: processes)
+        }
         description.name = "Ledge Real Waveform"
         description.isPrivate = true
         description.muteBehavior = .unmuted
@@ -591,7 +658,7 @@ struct RealAudioWaveform: View {
     var spacing: CGFloat = 2.2
     @ObservedObject private var meter = SystemAudioMeter.shared
     @State private var ownsCapture = false
-    @AppStorage("media.realAudioWaveform") private var realAudioEnabled = false
+    @AppStorage("media.realAudioWaveform") private var realAudioEnabled = true
 
     var body: some View {
         // Only the synthetic style needs a clock. Real levels arrive as

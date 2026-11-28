@@ -14,15 +14,16 @@ standalone app with its own bundle, settings, storage, and permissions.
 - Optional volume and brightness HUD replacement.
 - Hover, click, keyboard shortcut, and trackpad gestures.
 - Multiple displays and a virtual cutout on displays without a hardware notch.
-- An animated playback waveform, optional live system-audio levels,
+- A playback waveform driven by live system audio (or animated),
   output-device picker, and opt-in synced lyrics.
 - Optional missing-artwork lookup and release-based update checking.
 
 ## Privacy and file access
 
 Ledge does not move or delete your files. Local artwork lookup may request
-Music or Downloads access when a track has no cover. Live audio levels are
-optional because they need system-audio capture permission. Bluetooth activity
+Music or Downloads access when a track has no cover. The waveform follows
+live system audio by default, so macOS asks once for system-audio capture
+permission; pick Animated or Off in Media settings to skip it. Bluetooth activity
 is off until enabled. HUD replacement is off by default because it needs
 Accessibility access. Microphone and camera activity reads system usage
 metadata, not audio or video content. macOS does not identify the camera owner

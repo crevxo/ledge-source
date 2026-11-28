@@ -283,18 +283,52 @@ private struct NotchSurfaceBackground: View {
             return AnyShapeStyle(LinearGradient(
                 colors: [Color(hex: settings.gradientStartHex), Color(hex: settings.gradientEndHex)],
                 startPoint: .top, endPoint: .bottom))
-        case "artwork":
-            return AnyShapeStyle(LinearGradient(
-                colors: [music.artworkTint.opacity(0.45), .black],
-                startPoint: .top, endPoint: .bottom))
         default:
+            // "artwork" paints black here and adds its colour in `artworkGlow`,
+            // so the colour can cross-fade between tracks.
             return AnyShapeStyle(Color.black)
         }
+    }
+
+    private var showsArtworkGlow: Bool {
+        isOpen && settings.backgroundStyle == "artwork" && music.artworkBackground != nil
     }
 
     var body: some View {
         shape
             .fill(fill)
+            .overlay { artworkGlow }
             .shadow(color: .black.opacity(isOpen ? 0.6 : 0), radius: 14, y: 6)
+    }
+
+    /// Black at the top, where the open notch meets the hardware cutout, rising
+    /// into the cover's colour toward the bottom, with a soft bloom behind the
+    /// artwork on the left. Each colour is its own layer, keyed by `id`, so a
+    /// track change cross-fades two layers instead of relying on SwiftUI to
+    /// interpolate gradient colours, which it doesn't do reliably in a fill.
+    private var artworkGlow: some View {
+        ZStack {
+            if showsArtworkGlow, let tint = music.artworkBackground {
+                glowLayer(tint)
+                    .id(tint)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.7), value: music.artworkBackground)
+        .animation(.easeInOut(duration: 0.25), value: showsArtworkGlow)
+        .allowsHitTesting(false)
+    }
+
+    private func glowLayer(_ tint: Color) -> some View {
+        ZStack {
+            shape.fill(LinearGradient(
+                stops: [.init(color: .clear, location: 0.0),
+                        .init(color: tint.opacity(0.55), location: 0.55),
+                        .init(color: tint, location: 1.0)],
+                startPoint: .top, endPoint: .bottom))
+            shape.fill(RadialGradient(
+                colors: [tint.opacity(0.7), .clear],
+                center: UnitPoint(x: 0.18, y: 0.7), startRadius: 0, endRadius: 260))
+        }
     }
 }

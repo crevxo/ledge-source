@@ -35,6 +35,14 @@ final class SneakPeekCoordinator: ObservableObject {
 
     private var hideTask: Task<Void, Never>?
 
+    /// Whether Ledge actually holds the media keys. Without Accessibility (or
+    /// if the event tap failed) macOS still draws its own volume HUD, so
+    /// showing Ledge's too would double it. Swappable for tests.
+    var mediaKeysTakenOver: () -> Bool = {
+        let interceptor = MediaKeyInterceptor.shared
+        return interceptor.axStatus && !interceptor.tapCreationFailed
+    }
+
     private init() {
         UserDefaults.standard.register(defaults: [Self.showOnExternalChangeKey: true])
     }
@@ -57,7 +65,8 @@ final class SneakPeekCoordinator: ObservableObject {
     /// and is hidden in that state, so checking it alone isn't enough.
     func showExternalChange(type: SneakPeekType, value: Float) {
         let settings = SettingsStore.shared
-        guard settings.replaceSystemHUD, settings.showHUDOnExternalChange else { return }
+        guard settings.replaceSystemHUD, settings.showHUDOnExternalChange,
+              mediaKeysTakenOver() else { return }
         show(type: type, value: value, source: .external)
     }
 
