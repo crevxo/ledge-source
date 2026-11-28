@@ -89,7 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// On unless the user turned it off. The first start triggers the macOS
+    /// Off unless the user turned it on. The first start triggers the macOS
     /// Bluetooth prompt, which is why startup defers it by a few seconds.
     private static var bluetoothExplicitlyWanted: Bool {
         SettingsStore.shared.bluetoothLiveActivity
@@ -178,6 +178,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             screens = NSScreen.screens
             if !settings.fakeNotchOnExternalDisplays {
                 screens = screens.filter { $0.safeAreaInsets.top > 0 }
+                // No real notch anywhere (desktop Mac, or a closed MacBook on an
+                // external display): still show Ledge on the main display
+                // rather than nowhere.
+                if screens.isEmpty, let screen = NotchGeometry.preferredScreen() {
+                    screens = [screen]
+                }
             }
         } else if let screen = NotchGeometry.preferredScreen() {
             screens = [screen]
@@ -350,11 +356,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if settingsWindow == nil {
             let window = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 620, height: 640),
-                styleMask: [.titled, .closable, .miniaturizable],
+                styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
                 backing: .buffered,
                 defer: false
             )
             window.title = "Ledge Settings"
+            // No title bar strip: the tab bar hangs from the top edge like the notch.
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+            window.appearance = NSAppearance(named: .darkAqua)
+            window.backgroundColor = .black
             window.contentView = NSHostingView(
                 rootView: SettingsRootView().environmentObject(SettingsStore.shared)
             )

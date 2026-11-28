@@ -3,22 +3,31 @@ import SwiftUI
 
 struct SettingsRootView: View {
     @EnvironmentObject var settings: SettingsStore
-    /// Reopens on the tab last used.
-    @AppStorage("settings.tab") private var tab = "general"
+    /// Reopens on the page last used.
+    @AppStorage("settings.tab") private var tab = SettingsPane.general.rawValue
+
+    private var pane: SettingsPane { SettingsPane(rawValue: tab) ?? .general }
 
     var body: some View {
-        TabView(selection: $tab) {
-            GeneralSettingsView()
-                .tabItem { Label("General", systemImage: "gear") }
-                .tag("general")
-            ActivitiesSettingsView()
-                .tabItem { Label("Live Activities", systemImage: "bolt.badge.clock") }
-                .tag("activities")
-            MediaSettingsView()
-                .tabItem { Label("Media", systemImage: "play.circle") }
-                .tag("media")
+        VStack(spacing: 0) {
+            SettingsTabBar(selection: Binding(
+                get: { pane },
+                set: { tab = $0.rawValue }
+            ))
+            Group {
+                switch pane {
+                case .general: GeneralSettingsView()
+                case .activities: ActivitiesSettingsView()
+                case .media: MediaSettingsView()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .background(Color.black.ignoresSafeArea())
         .frame(width: 620, height: 640)
+        // The notch's language: always dark and black. No accent here: the
+        // notch itself only shows it with border glow on.
+        .preferredColorScheme(.dark)
     }
 }
 
@@ -29,7 +38,7 @@ struct GeneralSettingsView: View {
     @State private var launchAtLoginError: String?
 
     var body: some View {
-        Form {
+        SettingsPage(pane: .general) {
             Section("Notch") {
                 Toggle("Open on hover", isOn: $settings.openOnHover)
                 if settings.openOnHover {
@@ -38,7 +47,6 @@ struct GeneralSettingsView: View {
                 slider("Close delay", $settings.closeDelay)
                 Toggle("Swipe to open or close", isOn: $settings.openCloseGestures)
                 Toggle("Swipe to change tracks", isOn: $settings.mediaGestures)
-                Toggle("Haptic feedback", isOn: $settings.hapticFeedback)
                 LabeledContent("Shortcut", value: "⌥⌘N")
             }
 
@@ -52,12 +60,13 @@ struct GeneralSettingsView: View {
                     ColorPicker("Gradient top", selection: colorBinding($settings.gradientStartHex), supportsOpacity: false)
                     ColorPicker("Gradient bottom", selection: colorBinding($settings.gradientEndHex), supportsOpacity: false)
                 }
-                ColorPicker("Accent color", selection: colorBinding($settings.accentHex), supportsOpacity: false)
                 Toggle("Border glow", isOn: $settings.showBorderGlow)
-                HStack {
-                    Text("Corner radius")
-                    Slider(value: $settings.openCornerRadius, in: 10...40)
+                if settings.showBorderGlow {
+                    ColorPicker("Glow color", selection: colorBinding($settings.accentHex), supportsOpacity: false)
+                        .padding(.leading, 16)
                 }
+                numberSlider("Corner radius", $settings.openCornerRadius, range: 10...40,
+                             step: 1, defaultValue: 24, format: "%.0f")
             }
 
             Section("Displays") {
@@ -66,20 +75,10 @@ struct GeneralSettingsView: View {
                 if settings.fakeNotchOnExternalDisplays {
                     Toggle("Compact on external displays", isOn: $settings.externalDisplayMinimalMode)
                 }
-                HStack {
-                    Text("Notch height")
-                    Slider(value: $settings.notchHeightOffset, in: -6...6, step: 0.5)
-                    Text(String(format: "%+.1f", settings.notchHeightOffset))
-                        .monospacedDigit()
-                        .frame(width: 34, alignment: .trailing)
-                }
-                HStack {
-                    Text("Notch width")
-                    Slider(value: $settings.notchWidthOffset, in: -20...20, step: 1)
-                    Text(String(format: "%+.0f", settings.notchWidthOffset))
-                        .monospacedDigit()
-                        .frame(width: 34, alignment: .trailing)
-                }
+                numberSlider("Notch height", $settings.notchHeightOffset, range: -6...6,
+                             step: 0.5, defaultValue: 0, format: "%+.1f")
+                numberSlider("Notch width", $settings.notchWidthOffset, range: -20...20,
+                             step: 1, defaultValue: 0, format: "%+.0f")
             }
 
             Section("Ledge") {
@@ -123,8 +122,44 @@ struct GeneralSettingsView: View {
                 }
             }
         }
-        .formStyle(.grouped)
         .onAppear { launchAtLogin = settings.launchAtLogin }
+    }
+
+    /// A smooth slider that snaps to `step`, shows its value, and offers a
+    /// reset once moved off its default. Passing `step` to Slider itself draws
+    /// a tick per step, which turned these rows into a dense comb.
+    private func numberSlider(_ title: String, _ value: Binding<Double>,
+                              range: ClosedRange<Double>, step: Double,
+                              defaultValue: Double, format: String) -> some View {
+        let snapped = Binding(
+            get: { value.wrappedValue },
+            set: { value.wrappedValue = ($0 / step).rounded() * step }
+        )
+        // Exact, not within half a step: older builds saved free values (a
+        // corner radius of 23.6), which should still offer a reset.
+        let isDefault = abs(value.wrappedValue - defaultValue) < 0.001
+        return LabeledContent(title) {
+            HStack(spacing: 10) {
+                Slider(value: snapped, in: range)
+                    .frame(width: 200)
+                Text(abs(value.wrappedValue) < 0.001 ? "0" : String(format: format, value.wrappedValue))
+                    .monospacedDigit()
+                    .font(.system(size: 12, weight: .medium))
+                    .frame(width: 40)
+                    .padding(.vertical, 3)
+                    .ledgeGlass(in: Capsule(style: .continuous))
+                Button {
+                    value.wrappedValue = defaultValue
+                } label: {
+                    Image(systemName: "arrow.counterclockwise")
+                        .font(.system(size: 10, weight: .semibold))
+                }
+                .help("Reset to \(String(format: format, defaultValue))")
+                .controlSize(.small)
+                .opacity(isDefault ? 0 : 1)
+                .disabled(isDefault)
+            }
+        }
     }
 
     private func slider(_ title: String, _ value: Binding<Double>) -> some View {
@@ -144,7 +179,7 @@ struct ActivitiesSettingsView: View {
     @EnvironmentObject private var settings: SettingsStore
 
     var body: some View {
-        Form {
+        SettingsPage(pane: .activities) {
             Section {
                 Toggle("Live activities", isOn: $settings.liveActivitiesEnabled)
             }
@@ -161,7 +196,7 @@ struct ActivitiesSettingsView: View {
             }
             .disabled(!settings.liveActivitiesEnabled)
 
-            Section("Activities") {
+            Section("Activities shown") {
                 Toggle("Music in the notch", isOn: $settings.wrapAroundNotch)
                 Toggle("Song changes", isOn: $settings.mediaLiveActivity)
                 Toggle("Microphone and camera", isOn: $settings.captureActivity)
@@ -176,7 +211,6 @@ struct ActivitiesSettingsView: View {
             }
             .disabled(!settings.liveActivitiesEnabled)
         }
-        .formStyle(.grouped)
         .onAppear {
             MediaKeyInterceptor.shared.refreshPermissionStatus()
             BluetoothMonitor.shared.retryAfterPermissionChange()
@@ -234,8 +268,13 @@ private struct AlertStylePreview: View {
             .environment(\.colorScheme, .dark)
             Label(style == .pill ? "Glass pill" : "In the notch",
                   systemImage: isSelected ? "checkmark.circle.fill" : "circle")
-                .font(.system(size: 12.5))
+                .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
                 .foregroundStyle(isSelected ? .primary : .secondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .ledgeGlass(in: Capsule(style: .continuous),
+                            tint: isSelected ? Color.accentColor.opacity(0.35) : nil,
+                            interactive: true)
         }
         .contentShape(Rectangle())
     }

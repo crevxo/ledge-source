@@ -61,6 +61,9 @@ final class MusicManager: ObservableObject {
     @Published private(set) var playback: MediaPlaybackState?
     /// Vivid tint derived from the average artwork color (for glows/visualizer).
     @Published private(set) var artworkTint: Color = .white.opacity(0.85)
+    /// A deep version of the cover's colour for the "Artwork tint" notch
+    /// background. Nil for grayscale covers or nothing playing (plain black).
+    @Published private(set) var artworkBackground: Color?
     /// Icon of the app currently providing playback.
     @Published private(set) var sourceAppIcon: NSImage?
     /// True while the AppleScript Spotify/Music fallback is driving state.
@@ -208,7 +211,9 @@ final class MusicManager: ObservableObject {
         transport.stop()
         scriptController.stop()
         usingScriptFallback = false
+        let previous = playback
         playback = nil
+        updateDerived(previous: previous, current: nil)
     }
 
     private func beginListening() {
@@ -235,6 +240,7 @@ final class MusicManager: ObservableObject {
         if let current = playback,
            !sourceFilter.allows(bundleIdentifier: current.bundleIdentifier) {
             playback = nil
+            updateDerived(previous: current, current: nil)
         }
         if usingScriptFallback { scriptController.refresh() }
     }
@@ -579,7 +585,13 @@ final class MusicManager: ObservableObject {
             peek.artworkImage = image
             quickPeekPlayback = peek
         }
-        artworkTint = MediaArtworkColor.tint(for: image)
+        applyArtworkColors(for: image)
+    }
+
+    private func applyArtworkColors(for image: NSImage?) {
+        let colors = MediaArtworkColor.colors(for: image)
+        artworkTint = colors.tint
+        artworkBackground = colors.background
     }
 
     private func remoteArtworkSettingDidChange() {
@@ -592,6 +604,7 @@ final class MusicManager: ObservableObject {
 
     private func updateDerived(previous: MediaPlaybackState?, current: MediaPlaybackState?) {
         guard let current else {
+            applyArtworkColors(for: nil)
             sourceAppIcon = nil
             iconCacheBundleID = nil
             return
@@ -600,7 +613,7 @@ final class MusicManager: ObservableObject {
         // Recompute the tint only when the artwork actually changed.
         let artworkChanged = current.artworkImage !== previous?.artworkImage
         if artworkChanged {
-            artworkTint = MediaArtworkColor.tint(for: current.artworkImage)
+            applyArtworkColors(for: current.artworkImage)
         }
 
         // Cache the source app icon per bundle id.

@@ -25,8 +25,7 @@ final class SettingsStore: ObservableObject {
     /// Grace period after the pointer leaves the open notch before it closes.
     @AppStorage("closeDelay") var closeDelay = 0.1 { willSet { objectWillChange.send() } }
     @AppStorage("showOnAllDisplays") var showOnAllDisplays = true { willSet { objectWillChange.send() } }
-    @AppStorage("fakeNotchOnExternalDisplays") var fakeNotchOnExternalDisplays = true { willSet { objectWillChange.send() } }
-    @AppStorage("hapticFeedback") var hapticFeedback = true { willSet { objectWillChange.send() } }
+    @AppStorage("fakeNotchOnExternalDisplays") var fakeNotchOnExternalDisplays = false { willSet { objectWillChange.send() } }
     @AppStorage("gestures.enabled") var allowGestures = true { willSet { objectWillChange.send() } }
     @AppStorage("gestures.openClose") var openCloseGestures = true { willSet { objectWillChange.send() } }
     @AppStorage("gestures.media") var mediaGestures = true { willSet { objectWillChange.send() } }
@@ -45,7 +44,7 @@ final class SettingsStore: ObservableObject {
     @AppStorage("appearance.backgroundStyle") var backgroundStyle = "black" { willSet { objectWillChange.send() } }
     @AppStorage("appearance.gradientStartHex") var gradientStartHex = "#101018" { willSet { objectWillChange.send() } }
     @AppStorage("appearance.gradientEndHex") var gradientEndHex = "#000000" { willSet { objectWillChange.send() } }
-    @AppStorage("appearance.accentHex") var accentHex = "#FF8A3D" { willSet { objectWillChange.send() } }
+    @AppStorage("appearance.accentHex") var accentHex = "#6474F0" { willSet { objectWillChange.send() } }
     @AppStorage("appearance.openWidth") var openWidth = 640.0 { willSet { objectWillChange.send() } }
     @AppStorage("appearance.openHeight") var openHeight = 250.0 { willSet { objectWillChange.send() } }
 
@@ -64,7 +63,7 @@ final class SettingsStore: ObservableObject {
     @AppStorage("batteryLiveActivity") var batteryLiveActivity = true { willSet { objectWillChange.send() } }
     @AppStorage("systemEvents.lowBatteryAlerts") var lowBatteryAlerts = true { willSet { objectWillChange.send() } }
     /// macOS asks for Bluetooth access the first time the monitor starts.
-    @AppStorage("systemEvents.bluetoothLiveActivity") var bluetoothLiveActivity = true { willSet { objectWillChange.send() } }
+    @AppStorage("systemEvents.bluetoothLiveActivity") var bluetoothLiveActivity = false { willSet { objectWillChange.send() } }
     /// Show the volume HUD for changes made by other apps, AirPods or the menu bar.
     @AppStorage("hud.showOnExternalChange") var showHUDOnExternalChange = true { willSet { objectWillChange.send() } }
     /// An app recording from the microphone or camera, with elapsed time.

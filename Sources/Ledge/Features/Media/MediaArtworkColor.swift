@@ -5,27 +5,47 @@ enum MediaArtworkColor {
     /// Average color of an image, tuned for use as a UI tint on a black
     /// background (saturation floor + brightness floor so it stays visible).
     static func tint(for image: NSImage?) -> Color {
-        guard let image, let avg = averageColor(of: image) else {
-            return Color.white.opacity(0.85)
-        }
-        guard let rgb = avg.usingColorSpace(.deviceRGB) else {
-            return Color.white.opacity(0.85)
-        }
+        colors(for: image).tint
+    }
+
+    /// A deep, muted version of the cover's dominant colour, for filling the
+    /// open notch. `tint(for:)` is tuned to glow as text on black and reads as
+    /// neon when spread over a whole surface, so this one is darkened instead.
+    /// Nil for grayscale covers, which would only make a muddy grey.
+    static func backgroundTint(for image: NSImage?) -> Color? {
+        colors(for: image).background
+    }
+
+    /// Both colours from a single pass over the artwork.
+    static func colors(for image: NSImage?) -> (tint: Color, background: Color?) {
+        let fallback = Color.white.opacity(0.85)
+        guard let image,
+              let rgb = averageColor(of: image)?.usingColorSpace(.deviceRGB)
+        else { return (fallback, nil) }
         var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         rgb.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
 
+        let tint: Color
         if s < 0.08 {
             // Effectively grayscale artwork — keep a neutral bright tint.
-            return Color(white: max(0.75, min(b + 0.35, 0.95)))
+            tint = Color(white: max(0.75, min(b + 0.35, 0.95)))
+        } else {
+            tint = Color(nsColor: NSColor(
+                hue: h,
+                // Bright enough to glow on the notch's black: dark covers give dim averages.
+                saturation: min(max(s, 0.45), 0.9),
+                brightness: min(max(b, 0.9), 1.0),
+                alpha: 1
+            ))
         }
-        let boosted = NSColor(
+
+        let background: Color? = s < 0.12 ? nil : Color(nsColor: NSColor(
             hue: h,
-            // Bright enough to glow on the notch's black: dark covers give dim averages.
-            saturation: min(max(s, 0.45), 0.9),
-            brightness: min(max(b, 0.9), 1.0),
+            saturation: min(max(s, 0.4), 0.75),
+            brightness: min(max(b * 0.5, 0.22), 0.34),
             alpha: 1
-        )
-        return Color(nsColor: boosted)
+        ))
+        return (tint, background)
     }
 
     /// Downsamples to a small bitmap and averages opaque pixels.
