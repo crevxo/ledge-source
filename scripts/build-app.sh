@@ -47,7 +47,7 @@ fi
 IDENTITY="${LOCAL_SIGN_IDENTITY:-}"
 if [ -z "$IDENTITY" ]; then
   IDENTITY=$(security find-identity -v -p codesigning 2>/dev/null \
-    | grep -o '"[^"]*Local Signing[^"]*"' | head -1 | tr -d '"')
+    | grep -o '"[^"]*Local Signing[^"]*"' | head -1 | tr -d '"' || true)
 fi
 if [ -z "$IDENTITY" ]; then
   IDENTITY="-"
