@@ -5,7 +5,6 @@ import SwiftUI
 struct HUDSettingsView: View {
     @ObservedObject private var settings = SettingsStore.shared
     @ObservedObject private var interceptor = MediaKeyInterceptor.shared
-    @ObservedObject private var brightnessManager = HUDBrightnessManager.shared
 
     var body: some View {
         Toggle("Volume and brightness", isOn: replaceSystemHUDBinding)
@@ -24,11 +23,7 @@ struct HUDSettingsView: View {
                 }
             } else if interceptor.tapCreationFailed {
                 statusRow(symbol: "exclamationmark.triangle.fill", color: .orange,
-                          text: "Couldn't take over the media keys. Toggle this off and on, or relaunch Ledge.")
-            }
-            if !brightnessManager.isAvailable {
-                statusRow(symbol: "sun.max.trianglebadge.exclamationmark", color: .secondary,
-                          text: "Brightness can't be controlled on this Mac; its keys go to macOS.")
+                          text: "Media keys unavailable. Relaunch Ledge.")
             }
         }
     }

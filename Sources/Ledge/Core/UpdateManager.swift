@@ -15,7 +15,7 @@ struct LedgeRelease: Sendable {
 final class UpdateManager: ObservableObject {
     static let shared = UpdateManager()
 
-    @Published private(set) var statusText = "Updates have not been checked."
+    @Published private(set) var statusText = ""
     @Published private(set) var isBusy = false
     @Published private(set) var availableRelease: LedgeRelease?
 
@@ -62,23 +62,23 @@ final class UpdateManager: ObservableObject {
         guard !isBusy else { return false }
         availableRelease = nil
         isBusy = true
-        statusText = "Checking GitHub Releases…"
+        statusText = ""
         defer { isBusy = false }
 
         do {
             let release = try await fetchLatestRelease()
             guard Self.compareVersions(release.version, installedVersion) == .orderedDescending else {
-                statusText = "Ledge \(installedVersion) is current."
+                statusText = "Up to date."
                 return true
             }
 
             availableRelease = release
             if release.assetURL == nil {
-                statusText = "Ledge \(release.version) is available, but the release has no Ledge DMG."
+                statusText = "No DMG in this release."
             } else if release.assetDigest?.hasPrefix("sha256:") != true {
-                statusText = "Ledge \(release.version) is available, but its DMG has no SHA-256 digest. Automatic installation is blocked."
+                statusText = "No SHA-256 digest in this release."
             } else {
-                statusText = "Ledge \(release.version) is available."
+                statusText = ""
             }
             return true
         } catch {
@@ -219,22 +219,22 @@ enum UpdateError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .feedNotConfigured: return "The update repository is not configured."
-        case .noPublishedRelease(let repo): return "No published Ledge release was found at \(repo)."
-        case .server(let status): return "GitHub returned HTTP \(status) while checking for updates."
-        case .invalidResponse: return "GitHub returned release data Ledge could not verify."
-        case .downloadFailed: return "The update download did not complete."
-        case .missingDigest: return "The release asset has no SHA-256 digest. Automatic installation is blocked."
-        case .digestMismatch: return "The downloaded DMG does not match GitHub's published SHA-256 digest. Nothing was installed."
-        case .mountFailed: return "The downloaded DMG could not be mounted read-only. Nothing was installed."
-        case .appMissing: return "The DMG does not contain Ledge.app. Nothing was installed."
-        case .invalidBundle: return "The downloaded app is not com.santiago.ledge. Nothing was installed."
-        case .invalidSignature: return "The downloaded app's code signature is invalid. Nothing was installed."
-        case .publisherMismatch: return "The update is not signed by the same publisher as this copy of Ledge. Nothing was installed."
-        case .versionMismatch(let expected, let found): return "The release says \(expected), but the app inside is \(found). Nothing was installed."
-        case .notRunningFromApp: return "Automatic installation works only when Ledge is running from Ledge.app."
-        case .installLocationNotWritable: return "Ledge cannot replace the installed app at its current location."
-        case .helperFailed: return "Ledge could not start its update helper. Nothing was installed."
+        case .feedNotConfigured: return "No update source set."
+        case .noPublishedRelease: return "No release found."
+        case .server(let status): return "GitHub returned HTTP \(status)."
+        case .invalidResponse: return "Couldn't read the release."
+        case .downloadFailed: return "Download failed."
+        case .missingDigest: return "No SHA-256 digest in this release."
+        case .digestMismatch: return "Download didn't match its checksum."
+        case .mountFailed: return "Couldn't open the DMG."
+        case .appMissing: return "No Ledge.app in the DMG."
+        case .invalidBundle: return "The download isn't Ledge."
+        case .invalidSignature: return "Invalid signature."
+        case .publisherMismatch: return "Signed by a different publisher."
+        case .versionMismatch(let expected, let found): return "Expected \(expected), got \(found)."
+        case .notRunningFromApp: return "Run Ledge from Ledge.app to install."
+        case .installLocationNotWritable: return "Can't replace Ledge here."
+        case .helperFailed: return "Update helper failed."
         }
     }
 }

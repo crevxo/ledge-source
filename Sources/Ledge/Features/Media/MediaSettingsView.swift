@@ -70,11 +70,11 @@ struct MediaSettingsView: View {
             if !manager.adapterResourcesAvailable || manager.automationPermissionDenied {
                 Section {
                     if !manager.adapterResourcesAvailable {
-                        statusRow(ok: false, okText: "", failText: "Now-playing adapter missing; using the Spotify and Music fallback")
+                        statusRow(ok: false, okText: "", failText: "Now-playing adapter missing")
                     }
                     if manager.automationPermissionDenied {
                         HStack {
-                            statusRow(ok: false, okText: "", failText: "Spotify or Music control was denied")
+                            statusRow(ok: false, okText: "", failText: "Spotify or Music access denied")
                             Spacer()
                             Button("Open Settings") { manager.openAutomationSettings() }
                                 .controlSize(.small)

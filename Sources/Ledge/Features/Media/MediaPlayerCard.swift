@@ -215,7 +215,7 @@ struct MediaPlayerCard: View {
                 .foregroundStyle(.white.opacity(0.8))
 
             if !manager.adapterResourcesAvailable {
-                Text("MediaRemote adapter not bundled — only Spotify / Apple Music will be detected")
+                Text("Only Spotify and Music detected")
                     .font(.system(size: 10))
                     .foregroundStyle(.orange.opacity(0.8))
                     .multilineTextAlignment(.center)
