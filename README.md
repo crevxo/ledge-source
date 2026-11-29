@@ -1,7 +1,6 @@
 # Ledge
 
-Ledge turns the top edge of a Mac display into a compact control panel. It is a
-standalone app with its own bundle, settings, storage, and permissions.
+Ledge turns the top edge of a Mac display into a compact control panel.
 
 ## What ships
 
@@ -20,13 +19,13 @@ standalone app with its own bundle, settings, storage, and permissions.
 
 ## Privacy and file access
 
-Ledge does not move or delete your files. Local artwork lookup may request
+Local artwork lookup may request
 Music or Downloads access when a track has no cover. The waveform follows
 live system audio by default, so macOS asks once for system-audio capture
 permission; pick Animated or Off in Media settings to skip it. Bluetooth activity
 is off until enabled. HUD replacement is off by default because it needs
 Accessibility access. Microphone and camera activity reads system usage
-metadata, not audio or video content. macOS does not identify the camera owner
+metadata. macOS does not identify the camera owner
 through that metadata, so Ledge labels camera use without naming an app.
 
 ## Build
