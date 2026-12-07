@@ -78,29 +78,44 @@ struct SettingsPage<Content: View>: View {
 struct SettingsTabBar: View {
     @Binding var selection: SettingsPane
     @Namespace private var pill
+    @State private var hovered: SettingsPane?
 
     var body: some View {
         HStack(spacing: 4) {
             ForEach(SettingsPane.allCases) { pane in
+                let isSelected = selection == pane
+                let isHovered = hovered == pane
                 Button {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { selection = pane }
                 } label: {
                     Label(pane.title, systemImage: pane.symbol)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(selection == pane ? Color.white : Color.white.opacity(0.5))
-                        .padding(.horizontal, 14)
-                        .frame(height: 30)
-                        .background {
-                            if selection == pane {
-                                Capsule(style: .continuous)
-                                    .fill(Color.white.opacity(0.001))
-                                    .ledgeGlass(in: Capsule(style: .continuous))
-                                    .matchedGeometryEffect(id: "pill", in: pill)
-                            }
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(isSelected ? 1 : isHovered ? 0.85 : 0.5))
+                    .padding(.horizontal, 14)
+                    .frame(height: 30)
+                    .background {
+                        if isSelected {
+                            Capsule(style: .continuous)
+                                .fill(Color.white.opacity(0.001))
+                                .ledgeGlass(in: Capsule(style: .continuous), interactive: true)
+                                .matchedGeometryEffect(id: "pill", in: pill)
+                        } else if isHovered {
+                            // A faint preview of the pill, so the tab reads as clickable.
+                            Capsule(style: .continuous)
+                                .fill(Color.white.opacity(0.07))
+                                .overlay(Capsule(style: .continuous)
+                                    .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5))
+                                .transition(.opacity)
                         }
-                        .contentShape(Capsule(style: .continuous))
+                    }
+                    .contentShape(Capsule(style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TabPressStyle())
+                .onHover { inside in
+                    withAnimation(.easeOut(duration: 0.15)) {
+                        if inside { hovered = pane } else if hovered == pane { hovered = nil }
+                    }
+                }
             }
         }
         .padding(.horizontal, 8)
@@ -119,5 +134,14 @@ struct SettingsTabBar: View {
         .ignoresSafeArea(edges: .top)
         .frame(maxWidth: .infinity)
         .padding(.bottom, 4)
+    }
+}
+
+/// Tabs dip slightly while pressed, like the notch's own controls.
+private struct TabPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.95 : 1)
+            .animation(.spring(response: 0.2, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }

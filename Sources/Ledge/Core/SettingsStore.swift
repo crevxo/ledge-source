@@ -45,7 +45,7 @@ final class SettingsStore: ObservableObject {
     @AppStorage("appearance.gradientStartHex") var gradientStartHex = "#101018" { willSet { objectWillChange.send() } }
     @AppStorage("appearance.gradientEndHex") var gradientEndHex = "#000000" { willSet { objectWillChange.send() } }
     @AppStorage("appearance.accentHex") var accentHex = "#6474F0" { willSet { objectWillChange.send() } }
-    @AppStorage("appearance.openWidth") var openWidth = 640.0 { willSet { objectWillChange.send() } }
+    @AppStorage("appearance.openWidth") var openWidth = 480.0 { willSet { objectWillChange.send() } }
     @AppStorage("appearance.openHeight") var openHeight = 250.0 { willSet { objectWillChange.send() } }
 
     var accentColor: Color { Color(hex: accentHex) }

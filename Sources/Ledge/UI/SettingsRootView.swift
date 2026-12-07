@@ -67,6 +67,10 @@ struct GeneralSettingsView: View {
                 }
                 numberSlider("Corner radius", $settings.openCornerRadius, range: 10...40,
                              step: 1, defaultValue: 24, format: "%.0f")
+                numberSlider("Player width", $settings.openWidth, range: 480...1000,
+                             step: 10, defaultValue: 480, format: "%.0f")
+                numberSlider("Player height", $settings.openHeight, range: 250...450,
+                             step: 10, defaultValue: 250, format: "%.0f")
             }
 
             Section("Displays") {
@@ -145,9 +149,8 @@ struct GeneralSettingsView: View {
                 Text(abs(value.wrappedValue) < 0.001 ? "0" : String(format: format, value.wrappedValue))
                     .monospacedDigit()
                     .font(.system(size: 12, weight: .medium))
-                    .frame(width: 40)
-                    .padding(.vertical, 3)
-                    .ledgeGlass(in: Capsule(style: .continuous))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 40, alignment: .trailing)
                 Button {
                     value.wrappedValue = defaultValue
                 } label: {
@@ -218,8 +221,7 @@ struct ActivitiesSettingsView: View {
     }
 }
 
-/// A picture of each alert style, over a wallpaper-like gradient so the glass
-/// reads as glass. Clicking one selects it.
+/// A picture of each alert style. Clicking one selects it.
 private struct AlertStylePreview: View {
     let style: SettingsStore.AlertStyle
     let isSelected: Bool
@@ -227,8 +229,9 @@ private struct AlertStylePreview: View {
     var body: some View {
         VStack(spacing: 8) {
             ZStack(alignment: .top) {
-                LinearGradient(colors: [Color(red: 0.95, green: 0.62, blue: 0.45), Color(red: 0.42, green: 0.36, blue: 0.78)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                // A plain grey desktop, light enough for the glass to read.
+                LinearGradient(colors: [Color(white: 0.42), Color(white: 0.26)],
+                               startPoint: .top, endPoint: .bottom)
                 // Menu bar.
                 Rectangle().fill(.black).frame(height: 20)
                 switch style {
@@ -263,18 +266,12 @@ private struct AlertStylePreview: View {
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(isSelected ? Color.accentColor : Color.secondary.opacity(0.3), lineWidth: isSelected ? 2.5 : 1)
+                    .strokeBorder(isSelected ? Color.white : Color.white.opacity(0.15), lineWidth: isSelected ? 2 : 1)
             )
             .environment(\.colorScheme, .dark)
-            Label(style == .pill ? "Glass pill" : "In the notch",
-                  systemImage: isSelected ? "checkmark.circle.fill" : "circle")
+            Text(style == .pill ? "Glass pill" : "In the notch")
                 .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
                 .foregroundStyle(isSelected ? .primary : .secondary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                .ledgeGlass(in: Capsule(style: .continuous),
-                            tint: isSelected ? Color.accentColor.opacity(0.35) : nil,
-                            interactive: true)
         }
         .contentShape(Rectangle())
     }

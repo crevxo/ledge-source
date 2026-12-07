@@ -73,13 +73,9 @@ final class UpdateManager: ObservableObject {
             }
 
             availableRelease = release
-            if release.assetURL == nil {
-                statusText = "No DMG in this release."
-            } else if release.assetDigest?.hasPrefix("sha256:") != true {
-                statusText = "No SHA-256 digest in this release."
-            } else {
-                statusText = ""
-            }
+            // The release page still works when Ledge can't install it itself.
+            let installable = release.assetURL != nil && release.assetDigest?.hasPrefix("sha256:") == true
+            statusText = installable ? "" : "Download \(release.version) from the release page."
             return true
         } catch {
             statusText = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription

@@ -26,7 +26,6 @@ final class NotchController: NSObject {
     private var gestureMonitor: Any?
     private var settingsCancellable: AnyCancellable?
     private var stateCancellable: AnyCancellable?
-    private var resizeCancellable: AnyCancellable?
     private var wingWidthCancellable: AnyCancellable?
     private var lastWingWidth: CGFloat = 0
     private var lastGestureAt = Date.distantPast
@@ -127,17 +126,6 @@ final class NotchController: NSObject {
         // Global monitors already fire on the main thread. Hopping through a
         // Task here would allocate one per scroll event, system-wide, per
         // display — before any of the cheap rejections below can run.
-        // A drag-resize bypasses settings entirely, so the window has to follow
-        // the live size directly.
-        resizeCancellable = viewModel.$liveOpenSize
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                DispatchQueue.main.async { [weak self] in
-                    guard let self, self.viewModel.state == .open else { return }
-                    self.applyFrame(for: .open)
-                }
-            }
-
         // The closed window is sized to the island, and alerts widen it. Follow
         // the wing width so the curved outer edge is never clipped by the
         // NSWindow itself.

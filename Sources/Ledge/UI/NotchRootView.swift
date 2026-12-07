@@ -5,8 +5,6 @@ import SwiftUI
 struct NotchRootView: View {
     @EnvironmentObject var vm: NotchViewModel
     @EnvironmentObject var settings: SettingsStore
-    @State private var isHoveringGrip = false
-    @State private var dragStartSize: CGSize?
     /// Drives the surface independently from `vm.state`. The panel window has
     /// to expand before SwiftUI receives the open state; tying the shell size
     /// straight to that state is what let the open content pop in at its final
@@ -116,9 +114,6 @@ struct NotchRootView: View {
             if vm.state == .open {
                 OpenNotchView()
                     .frame(width: vm.openSize.width, height: vm.openSize.height)
-                    // Only the player is resizable; the other expanded views are
-                    // sized to their content.
-                    .overlay(alignment: .bottom) { if vm.expanded == .media { resizeGrips } }
                     // The shell is the animation. Keeping the content at its
                     // final layout and inserting it without a separate fade or
                     // scale lets the animating notch clip reveal it from the
@@ -193,74 +188,6 @@ struct NotchRootView: View {
             Divider()
             Button("Quit Ledge") { NSApp.terminate(nil) }
         }
-    }
-
-
-    // MARK: - Drag to resize
-
-    /// Grips along the bottom of the open notch. Horizontal travel maps 1:1 to
-    /// the width. The panel is centred, so the edge moves at half the pointer's
-    /// speed; matching the pointer instead means doubling the width per pixel,
-    /// which is far too twitchy to land on a size.
-    private var resizeGrips: some View {
-        HStack(spacing: 0) {
-            grip(width: 22, height: 22, cursor: .resizeUpDown, axis: [.horizontal, .vertical], mirrored: true)
-            grip(width: nil, height: 9, cursor: .resizeUpDown, axis: [.vertical], mirrored: false)
-            grip(width: 22, height: 22, cursor: .resizeUpDown, axis: [.horizontal, .vertical], mirrored: false)
-        }
-        .overlay(alignment: .bottom) {
-            // Small visual affordance so the grip is discoverable at all.
-            Capsule()
-                .fill(Color.white.opacity(isHoveringGrip || vm.isResizing ? 0.35 : 0.12))
-                .frame(width: 34, height: 3)
-                .padding(.bottom, 3)
-                .allowsHitTesting(false)
-                .animation(.easeOut(duration: 0.15), value: isHoveringGrip)
-        }
-    }
-
-    private struct ResizeAxis: OptionSet {
-        let rawValue: Int
-        static let horizontal = ResizeAxis(rawValue: 1)
-        static let vertical = ResizeAxis(rawValue: 2)
-    }
-
-    @ViewBuilder
-    private func grip(width: CGFloat?, height: CGFloat, cursor: NSCursor,
-                      axis: ResizeAxis, mirrored: Bool) -> some View {
-        Color.clear
-            .frame(width: width, height: height)
-            .frame(maxWidth: width == nil ? .infinity : nil)
-            .contentShape(Rectangle())
-            .onHover { hovering in
-                isHoveringGrip = hovering
-                // set/arrow rather than push/pop: a missed exit event would
-                // otherwise leave the cursor stack unbalanced and stuck.
-                (hovering ? cursor : NSCursor.arrow).set()
-            }
-            .gesture(
-                DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                    .onChanged { value in
-                        let limits = vm.resizeLimits()
-                        let base = dragStartSize ?? vm.openSize
-                        if dragStartSize == nil { dragStartSize = base }
-                        var size = base
-                        if axis.contains(.horizontal) {
-                            let travel = mirrored ? -value.translation.width : value.translation.width
-                            size.width = (base.width + travel)
-                                .clamped(to: limits.width)
-                        }
-                        if axis.contains(.vertical) {
-                            size.height = (base.height + value.translation.height)
-                                .clamped(to: limits.height)
-                        }
-                        vm.liveOpenSize = size
-                    }
-                    .onEnded { _ in
-                        dragStartSize = nil
-                        vm.commitOpenSize()
-                    }
-            )
     }
 }
 

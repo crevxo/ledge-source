@@ -391,6 +391,17 @@ final class MusicManager: ObservableObject {
             state = state_
         }
 
+        // A new track whose cover hasn't arrived: use one already seen for
+        // this song or album.
+        if var state_ = state, state_.artworkImage == nil,
+           state_.trackIdentity != previous?.trackIdentity {
+            if let cached = MediaArtworkCache.shared.image(
+                title: state_.title, artist: state_.artist, album: state_.album) {
+                state_.artworkImage = cached
+                state = state_
+            }
+        }
+
         playback = state
 
         updateStall(previous: previous, current: state)
@@ -580,6 +591,7 @@ final class MusicManager: ObservableObject {
     private func applyBackfilledArtwork(_ image: NSImage, identity: String) {
         guard var updated = playback, updated.trackIdentity == identity else { return }
         updated.artworkImage = image
+        MediaArtworkCache.shared.store(image, title: updated.title, artist: updated.artist, album: updated.album)
         playback = updated
         if var peek = quickPeekPlayback, peek.trackIdentity == identity {
             peek.artworkImage = image
@@ -614,6 +626,10 @@ final class MusicManager: ObservableObject {
         let artworkChanged = current.artworkImage !== previous?.artworkImage
         if artworkChanged {
             applyArtworkColors(for: current.artworkImage)
+            if let image = current.artworkImage {
+                MediaArtworkCache.shared.store(image, title: current.title,
+                                               artist: current.artist, album: current.album)
+            }
         }
 
         // Cache the source app icon per bundle id.
