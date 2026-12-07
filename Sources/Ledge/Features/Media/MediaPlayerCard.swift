@@ -214,12 +214,6 @@ struct MediaPlayerCard: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.8))
 
-            if !manager.adapterResourcesAvailable {
-                Text("Only Spotify and Music detected")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.orange.opacity(0.8))
-                    .multilineTextAlignment(.center)
-            }
             if manager.automationPermissionDenied {
                 Button {
                     manager.openAutomationSettings()

@@ -36,7 +36,7 @@ func colorBinding(_ hex: Binding<String>) -> Binding<Color> {
 }
 
 extension Comparable {
-    /// Clamps a value into a range. Used by the notch resize grips.
+    /// Clamps a value into a range.
     func clamped(to range: ClosedRange<Self>) -> Self {
         min(max(self, range.lowerBound), range.upperBound)
     }

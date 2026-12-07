@@ -70,7 +70,7 @@ struct MediaSettingsView: View {
             if !manager.adapterResourcesAvailable || manager.automationPermissionDenied {
                 Section {
                     if !manager.adapterResourcesAvailable {
-                        statusRow(ok: false, okText: "", failText: "Now-playing adapter missing")
+                        statusRow(ok: false, okText: "", failText: "Only Spotify and Music can be shown")
                     }
                     if manager.automationPermissionDenied {
                         HStack {

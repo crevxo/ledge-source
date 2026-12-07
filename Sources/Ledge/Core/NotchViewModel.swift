@@ -24,14 +24,10 @@ final class NotchViewModel: ObservableObject {
     @Published var isHoveringClosedNotch = false
     /// Pin/lock: while true the open notch never auto-closes.
     @Published var isPinned = false
-    /// Set while the user is dragging a resize grip. Holds the size being
-    /// dragged so the panel can follow live without writing UserDefaults on
-    /// every frame, and keeps the notch from auto-closing mid-drag.
-    @Published var liveOpenSize: CGSize?
 
     let settings: SettingsStore
 
-    /// Size of the expanded notch content (user-adjustable).
+    /// Size of the expanded notch content. The player's size is set in Settings.
     var openSize: CGSize {
         switch expanded {
         case .media: break
@@ -40,26 +36,9 @@ final class NotchViewModel: ObservableObject {
             let rows = CGFloat(min(max(1, TransferMonitor.shared.transfers.count), TransferExpandedView.maxRows))
             return CGSize(width: 480, height: geometry.notchSize.height + 52 + rows * 54)
         }
-        if let liveOpenSize { return liveOpenSize }
         return CGSize(width: max(480, settings.openWidth), height: max(250, settings.openHeight))
     }
 
-    var isResizing: Bool { liveOpenSize != nil }
-
-    /// Bounds for drag-resizing. The lower ends match the layout minimums the
-    /// panes are built against; the upper ends keep the notch on screen.
-    func resizeLimits() -> (width: ClosedRange<CGFloat>, height: ClosedRange<CGFloat>) {
-        let screen = geometry.screenFrame
-        return (480...max(480, screen.width - 80), 250...max(250, screen.height - 120))
-    }
-
-    /// Commits a dragged size to settings and ends the live override.
-    func commitOpenSize() {
-        guard let liveOpenSize else { return }
-        settings.openWidth = Double(liveOpenSize.width.rounded())
-        settings.openHeight = Double(liveOpenSize.height.rounded())
-        self.liveOpenSize = nil
-    }
     /// Width of the live-activity wing on ONE side of the cutout. Both sides
     /// are always given the same width so the black shape grows symmetrically
     /// and the hardware cutout stays exactly where it is — the previous
@@ -174,15 +153,14 @@ final class NotchViewModel: ObservableObject {
 
     /// Called when the pointer leaves the open notch entirely.
     func mouseExitedOpenNotch() {
-        guard state == .open, !isPinned, !isResizing else { return }
+        guard state == .open, !isPinned else { return }
         closeTask?.cancel()
         let delay = max(0, settings.closeDelay)
         closeTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             guard let self, !Task.isCancelled,
                   self.state == .open,
-                  !self.isPinned,
-                  !self.isResizing else { return }
+                  !self.isPinned else { return }
             // The view changes size and identity during the notch morph, which
             // can emit a synthetic hover-exit at the top edge. Trust the actual
             // cursor position before closing so it cannot enter an open/close

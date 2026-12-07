@@ -130,6 +130,10 @@ struct AudioOutputPicker: View {
                 .contentShape(Rectangle())
         }
         .menuStyle(.borderlessButton)
+        // The AirPlay icon is the button; the default chevron beside it would
+        // be a second control that opens the same menu.
+        .menuIndicator(.hidden)
+        .fixedSize()
         .help("Audio Output")
         .onAppear { manager.refresh() }
     }
