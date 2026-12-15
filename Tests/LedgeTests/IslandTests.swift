@@ -47,13 +47,11 @@ final class IslandTests: XCTestCase {
         XCTAssertNil(BluetoothBattery(left: nil, right: nil, caseLevel: 30, single: nil).headline)
     }
 
-    /// A call outranks a download, which outranks music, as on iPhone.
+    /// A download outranks music, as on iPhone.
     func testActivityPriorityOrder() {
-        let call = IslandActivity.capture(CaptureSession(bundleID: "com.apple.FaceTime", appName: "FaceTime",
-                                                         usesMicrophone: true, usesCamera: true, since: Date()))
         let download = IslandActivity.transfers([transfer("f", done: 1, total: 2)])
-        let sorted = [IslandActivity.nowPlaying, download, call].sorted { $0.priority > $1.priority }
-        XCTAssertEqual(sorted.map(\.id), [call.id, download.id, IslandActivity.nowPlaying.id])
+        let sorted = [IslandActivity.nowPlaying, download].sorted { $0.priority > $1.priority }
+        XCTAssertEqual(sorted.map(\.id), [download.id, IslandActivity.nowPlaying.id])
     }
 
     /// Every presentation that shows content must leave room past the six

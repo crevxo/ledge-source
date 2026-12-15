@@ -5,7 +5,7 @@ import SwiftUI
 /// bottom, clear of the rounded corners.
 enum IslandLayout {
     static let sideInset: CGFloat = 26
-    static let bottomInset: CGFloat = 24
+    static let bottomInset: CGFloat = 18
     static let topGap: CGFloat = 6
 
     /// Total height for content of `height` below a cutout of `notch` height.
@@ -39,20 +39,11 @@ struct OpenNotchView: View {
             .foregroundStyle(.white)
     }
 
-    @ObservedObject private var capture = CaptureMonitor.shared
     @ViewBuilder
     private var content: some View {
         switch vm.expanded {
         case .media:
             MediaPlayerCard()
-        case .capture(let bundleID):
-            if let session = capture.sessions.first(where: { $0.bundleID == bundleID }) {
-                CaptureExpandedView(session: session)
-            } else {
-                Label("Ended", systemImage: "checkmark.circle")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.6))
-            }
         case .transfers:
             TransferExpandedView()
         case .request:

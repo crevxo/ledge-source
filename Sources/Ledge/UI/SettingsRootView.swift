@@ -80,7 +80,7 @@ struct GeneralSettingsView: View {
                 numberSlider("Player width", $settings.openWidth, range: 340...1000,
                              step: 10, defaultValue: 360, format: "%.0f")
                 numberSlider("Player height", $settings.openHeight, range: 180...450,
-                             step: 10, defaultValue: 200, format: "%.0f")
+                             step: 10, defaultValue: 194, format: "%.0f")
             }
 
             Section("Displays") {
@@ -211,8 +211,6 @@ struct ActivitiesSettingsView: View {
                     .resettable($settings.wrapAroundNotch, to: true)
                 Toggle("Song changes", isOn: $settings.mediaLiveActivity)
                     .resettable($settings.mediaLiveActivity, to: true)
-                Toggle("Microphone and camera", isOn: $settings.captureActivity)
-                    .resettable($settings.captureActivity, to: true)
                 Toggle("Downloads and AirDrop", isOn: $settings.transferActivity)
                     .resettable($settings.transferActivity, to: true)
                 Toggle("AirDrop requests and calls", isOn: $settings.requestActivity)

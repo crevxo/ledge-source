@@ -46,7 +46,7 @@ final class SettingsStore: ObservableObject {
     @AppStorage("appearance.gradientEndHex") var gradientEndHex = "#000000" { willSet { objectWillChange.send() } }
     @AppStorage("appearance.accentHex") var accentHex = "#6474F0" { willSet { objectWillChange.send() } }
     @AppStorage("appearance.openWidth") var openWidth = 360.0 { willSet { objectWillChange.send() } }
-    @AppStorage("appearance.openHeight") var openHeight = 200.0 { willSet { objectWillChange.send() } }
+    @AppStorage("appearance.openHeight") var openHeight = 194.0 { willSet { objectWillChange.send() } }
 
     /// The player is as minimal as the iPhone's island by default; these add
     /// Ledge's extra controls back.
@@ -74,7 +74,6 @@ final class SettingsStore: ObservableObject {
     /// Show the volume HUD for changes made by other apps, AirPods or the menu bar.
     @AppStorage("hud.showOnExternalChange") var showHUDOnExternalChange = true { willSet { objectWillChange.send() } }
     /// An app recording from the microphone or camera, with elapsed time.
-    @AppStorage("island.capture") var captureActivity = true { willSet { objectWillChange.send() } }
     /// Downloads, AirDrops and Finder copies arriving in Downloads.
     @AppStorage("island.transfers") var transferActivity = true { willSet { objectWillChange.send() } }
     @AppStorage("island.capsLock") var capsLockAlerts = true { willSet { objectWillChange.send() } }

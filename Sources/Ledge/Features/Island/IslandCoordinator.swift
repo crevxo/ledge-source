@@ -5,23 +5,19 @@ import SwiftUI
 /// Something that stays in the island for as long as it lasts.
 enum IslandActivity: Equatable, Identifiable {
     case nowPlaying
-    case capture(CaptureSession)
     case transfers([FileTransfer])
 
     var id: String {
         switch self {
         case .nowPlaying: return "nowPlaying"
-        case .capture(let session): return "capture:\(session.bundleID)"
         case .transfers: return "transfers"
         }
     }
 
-    /// Which activity takes the wings when several run at once. A call or a
-    /// recording is something the user needs to know is live; music is what
-    /// yields, as it does on iPhone.
+    /// Which activity takes the wings when several run at once. Music yields,
+    /// as it does on iPhone.
     var priority: Int {
         switch self {
-        case .capture: return 3
         case .transfers: return 2
         case .nowPlaying: return 1
         }
@@ -67,7 +63,6 @@ enum IslandPresentation: Equatable {
             // Icon and progress ring each need a little more than the music
             // wing, which is sized to its artwork.
             case .transfers: return 46
-            case .capture: return IslandMetrics.timerWing
             }
         case .alert(let alert):
             switch alert {
@@ -135,7 +130,6 @@ final class IslandCoordinator: ObservableObject {
         let music = MusicManager.shared
 
         music.$playback.map { _ in () }
-            .merge(with: CaptureMonitor.shared.$sessions.map { _ in () })
             .merge(with: TransferMonitor.shared.$transfers.map { _ in () })
             .merge(with: settings.objectWillChange.map { _ in () })
             .merge(with: music.objectWillChange.map { _ in () })
@@ -238,13 +232,6 @@ final class IslandCoordinator: ObservableObject {
            let playback = music.playback, playback.hasContent, playback.isPlaying {
             next.append(.nowPlaying)
         }
-        if settings.captureActivity {
-            // One app on a call is the common case; if several are recording,
-            // the one that started first owns the island.
-            if let session = CaptureMonitor.shared.sessions.first {
-                next.append(.capture(session))
-            }
-        }
         if settings.transferActivity, !TransferMonitor.shared.transfers.isEmpty {
             next.append(.transfers(TransferMonitor.shared.transfers))
         }
@@ -262,7 +249,6 @@ final class IslandCoordinator: ObservableObject {
 
     private func applyMonitorSettings() {
         let enabled = settings.liveActivitiesEnabled
-        enabled && settings.captureActivity ? CaptureMonitor.shared.start() : CaptureMonitor.shared.stop()
         enabled && settings.transferActivity ? TransferMonitor.shared.start() : TransferMonitor.shared.stop()
         enabled && settings.capsLockAlerts ? CapsLockMonitor.shared.start() : CapsLockMonitor.shared.stop()
     }

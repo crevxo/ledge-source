@@ -13,4 +13,16 @@ final class BannerRequestTests: XCTestCase {
         XCTAssertEqual(BannerRequestWatcher.kind(of: ["Aixa Rodriguez", "FaceTime Audio"]), .call)
         XCTAssertNil(BannerRequestWatcher.kind(of: ["Team sync", "Invitation from Sam"]))
     }
+
+    func testAirDropOfferReadsSenderAndFile() {
+        let named = BannerRequestWatcher.airDropOffer(["AirDrop", "Aixa Rodriguez would like to share “Portfolio Final.pdf”."])
+        XCTAssertEqual(named.sender, "Aixa Rodriguez")
+        XCTAssertEqual(named.file, "Portfolio Final.pdf")
+        let photo = BannerRequestWatcher.airDropOffer(["AirDrop", "Sam would like to share a photo."])
+        XCTAssertEqual(photo.sender, "Sam")
+        XCTAssertEqual(photo.file, "a photo")
+        let bare = BannerRequestWatcher.airDropOffer(["AirDrop", "From Sam"])
+        XCTAssertEqual(bare.sender, "Sam")
+        XCTAssertEqual(bare.file, "")
+    }
 }

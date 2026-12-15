@@ -40,11 +40,6 @@ struct IslandWing: View {
             MediaClosedWingLeft()
         case (.nowPlaying, .trailing):
             MediaClosedWingRight()
-        case (.capture(let session), .leading):
-            outer(CaptureGlyph(session: session, size: 14))
-        case (.capture(let session), .trailing):
-            inner(ElapsedTime(since: session.since, size: 12.5)
-                .foregroundStyle(CaptureGlyph.color(for: session)))
         case (.transfers(let transfers), .leading):
             outer(TransferGlyph(kind: transfers.first?.kind ?? .download, size: 15))
         case (.transfers(let transfers), .trailing):
@@ -173,8 +168,6 @@ struct IslandMinimalBubble: View {
                                      barCount: IslandWaveform.bars, maxBarHeight: 12,
                                      barWidth: IslandWaveform.barWidth, spacing: IslandWaveform.spacing)
             }
-        case .capture(let session):
-            CaptureGlyph(session: session, size: 13)
         case .transfers(let transfers):
             ProgressRing(fraction: TransferMath.fraction(transfers), size: diameter - 14)
         }
@@ -182,22 +175,6 @@ struct IslandMinimalBubble: View {
 }
 
 // MARK: - Building blocks
-
-struct CaptureGlyph: View {
-    let session: CaptureSession
-    let size: CGFloat
-
-    static func color(for session: CaptureSession) -> Color {
-        // The same colours as the system privacy indicators.
-        session.usesCamera ? .green : .orange
-    }
-
-    var body: some View {
-        Image(systemName: session.usesCamera ? "video.fill" : "mic.fill")
-            .font(.system(size: size, weight: .semibold))
-            .foregroundStyle(Self.color(for: session))
-    }
-}
 
 struct ElapsedTime: View {
     let since: Date
@@ -388,44 +365,6 @@ private struct BluetoothAlertDetail: View {
 
 // MARK: - Expanded
 
-/// What the island opens into for a call or recording: the app, what it is
-/// using, and for how long.
-struct CaptureExpandedView: View {
-    let session: CaptureSession
-
-    var body: some View {
-        HStack(spacing: 12) {
-            AppIcon(bundleID: session.bundleID, fallbackSymbol: session.usesCamera ? "video.fill" : "mic.fill")
-                .frame(width: 46, height: 46)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(session.appName)
-                    .font(.system(size: 15, weight: .semibold))
-                    .lineLimit(1)
-                Text(usage)
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(.white.opacity(0.5))
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 8)
-            ElapsedTime(since: session.since, size: 22)
-                .foregroundStyle(CaptureGlyph.color(for: session))
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            if session.bundleID != "camera" { AppLauncher.activate(bundleID: session.bundleID) }
-        }
-        .help(session.bundleID == "camera" ? "" : "Open \(session.appName)")
-    }
-
-    private var usage: String {
-        switch (session.usesMicrophone, session.usesCamera) {
-        case (true, true): return "Microphone and camera"
-        case (false, true): return "Camera"
-        default: return "Microphone"
-        }
-    }
-}
-
 /// What the island opens into while files arrive, laid out like the iPhone's
 /// AirDrop card: what is happening on the left, the file on the right, and one
 /// action below.
@@ -532,6 +471,12 @@ struct RequestExpandedView: View {
     @ObservedObject private var watcher = BannerRequestWatcher.shared
 
     static let height: CGFloat = 142
+    /// An AirDrop naming its file has one more line.
+    static let fileLineHeight: CGFloat = 20
+
+    @MainActor static var currentHeight: CGFloat {
+        BannerRequestWatcher.shared.request?.file.isEmpty == false ? height + fileLineHeight : height
+    }
 
     var body: some View {
         if let request = watcher.request {
@@ -543,6 +488,13 @@ struct RequestExpandedView: View {
                     Text(request.title)
                         .font(.system(size: 15, weight: .semibold))
                         .lineLimit(1)
+                    if !request.file.isEmpty {
+                        Text(request.file)
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
                     Text(request.subtitle)
                         .font(.system(size: 13.5))
                         .foregroundStyle(.white.opacity(0.5))

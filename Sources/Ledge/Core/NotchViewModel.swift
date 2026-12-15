@@ -10,7 +10,6 @@ enum NotchState: Equatable {
 /// presentation, it belongs to whichever activity holds the wings.
 enum ExpandedContent: Equatable {
     case media
-    case capture(bundleID: String)
     case transfers
     case request
 }
@@ -33,16 +32,13 @@ final class NotchViewModel: ObservableObject {
         switch expanded {
         case .media: break
         // Same width as the player, so every activity is one island size.
-        case .capture:
-            return CGSize(width: islandWidth,
-                          height: IslandLayout.height(content: 50, notch: geometry.notchSize.height))
         case .transfers:
             return CGSize(width: islandWidth,
                           height: IslandLayout.height(content: TransferExpandedView.currentHeight,
                                                       notch: geometry.notchSize.height))
         case .request:
             return CGSize(width: islandWidth,
-                          height: IslandLayout.height(content: RequestExpandedView.height,
+                          height: IslandLayout.height(content: RequestExpandedView.currentHeight,
                                                       notch: geometry.notchSize.height))
         }
         // Extras get room of their own rather than squeezing the player.
@@ -114,7 +110,6 @@ final class NotchViewModel: ObservableObject {
             expanded = .request
         } else {
             switch IslandCoordinator.shared.primary {
-        case .capture(let session)?: expanded = .capture(bundleID: session.bundleID)
         case .transfers?: expanded = .transfers
         default: expanded = .media
         }

@@ -25,15 +25,16 @@ enum NotchPreviewRenderer {
                   to: folder.appendingPathComponent("player.png"))
 
             BannerRequestWatcher.shared.showPreview(
-                BannerRequest(id: "a", kind: .airDrop, title: "AirDrop", subtitle: "From Aixa Rodriguez"))
+                BannerRequest(id: "a", kind: .airDrop, title: "AirDrop",
+                              subtitle: "From Aixa Rodriguez", file: "Portfolio Final.pdf"))
             write(island(RequestExpandedView(),
-                         size: CGSize(width: width, height: IslandLayout.height(content: RequestExpandedView.height, notch: notchSize.height))),
+                         size: CGSize(width: width, height: IslandLayout.height(content: RequestExpandedView.currentHeight, notch: notchSize.height))),
                   to: folder.appendingPathComponent("airdrop.png"))
 
             BannerRequestWatcher.shared.showPreview(
                 BannerRequest(id: "c", kind: .call, title: "Aixa Rodriguez", subtitle: "FaceTime Audio"))
             write(island(RequestExpandedView(),
-                         size: CGSize(width: width, height: IslandLayout.height(content: RequestExpandedView.height, notch: notchSize.height))),
+                         size: CGSize(width: width, height: IslandLayout.height(content: RequestExpandedView.currentHeight, notch: notchSize.height))),
                   to: folder.appendingPathComponent("call.png"))
 
             let token = NSObject()
@@ -50,11 +51,6 @@ enum NotchPreviewRenderer {
             }
             withExtendedLifetime(token) {}
 
-            write(island(CaptureExpandedView(session: CaptureSession(
-                bundleID: "us.zoom.xos", appName: "zoom.us", usesMicrophone: true, usesCamera: true,
-                since: Date().addingTimeInterval(-754))),
-                         size: CGSize(width: width, height: IslandLayout.height(content: 50, notch: notchSize.height))),
-                  to: folder.appendingPathComponent("capture.png"))
 
             write(closedWings(), to: folder.appendingPathComponent("closed.png"))
             NSApp.terminate(nil)

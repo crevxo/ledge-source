@@ -11,6 +11,8 @@ struct BannerRequest: Equatable, Identifiable {
     let kind: Kind
     let title: String
     let subtitle: String
+    /// What is being sent, for AirDrop: a file name, "a photo", "3 items".
+    var file: String = ""
 }
 
 /// Brings AirDrop requests and incoming calls into the island, in place of
@@ -46,7 +48,8 @@ final class BannerRequestWatcher: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                 self?.request = sample == "call"
                     ? BannerRequest(id: "sample", kind: .call, title: "Aixa Rodriguez", subtitle: "FaceTime Audio")
-                    : BannerRequest(id: "sample", kind: .airDrop, title: "AirDrop", subtitle: "From Aixa Rodriguez")
+                    : BannerRequest(id: "sample", kind: .airDrop, title: "AirDrop",
+                                    subtitle: "From Aixa Rodriguez", file: "Portfolio Final.pdf")
                 self?.sampleUntil = Date().addingTimeInterval(8)
             }
         }
@@ -128,16 +131,19 @@ final class BannerRequestWatcher: ObservableObject {
         }
         let title: String
         let subtitle: String
+        var file = ""
         switch kind {
         case .airDrop:
             title = "AirDrop"
-            subtitle = texts.first(where: { !$0.localizedCaseInsensitiveContains("airdrop") }) ?? ""
+            let offer = Self.airDropOffer(texts)
+            subtitle = offer.sender.isEmpty ? "" : "From \(offer.sender)"
+            file = offer.file
         case .call:
             title = texts.first ?? "Incoming call"
             subtitle = texts.dropFirst().first ?? ""
         }
         let next = BannerRequest(id: texts.joined(separator: "|"), kind: kind,
-                                 title: title, subtitle: subtitle)
+                                 title: title, subtitle: subtitle, file: file)
         element = banner
         acceptAction = accept
         declineAction = decline
@@ -235,6 +241,25 @@ final class BannerRequestWatcher: ObservableObject {
         let line = action.split(separator: "\n").first.map(String.init) ?? action
         let name = line.hasPrefix("Name:") ? String(line.dropFirst(5)) : line
         return name.trimmingCharacters(in: .whitespaces).lowercased()
+    }
+
+    /// Who is sending and what, from an AirDrop banner's text, which reads
+    /// like `Aixa Rodriguez would like to share “Portfolio.pdf”.`
+    nonisolated static func airDropOffer(_ texts: [String]) -> (sender: String, file: String) {
+        let body = texts.first(where: { $0.localizedCaseInsensitiveContains("share") })
+            ?? texts.first(where: { !$0.localizedCaseInsensitiveContains("airdrop") }) ?? ""
+        guard let share = body.range(of: " would like to share ", options: .caseInsensitive)
+                ?? body.range(of: " wants to share ", options: .caseInsensitive) else {
+            return (body.replacingOccurrences(of: "From ", with: ""), "")
+        }
+        let sender = String(body[..<share.lowerBound])
+        var file = String(body[share.upperBound...])
+            .trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        let quotes = CharacterSet(charactersIn: "\"“”'‘’")
+        file = file.trimmingCharacters(in: quotes)
+        // "with you" and similar tails, after a quoted name.
+        if let close = file.firstIndex(where: { "\"”’".contains($0) }) { file = String(file[..<close]) }
+        return (sender, file)
     }
 
     /// Calendar invitations offer Accept and Decline too, so only AirDrop and
