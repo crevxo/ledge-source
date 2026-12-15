@@ -90,19 +90,19 @@ struct MediaClosedWingRight: View {
                         isPlaying: true,
                         isStalled: manager.isStalled,
                         tint: manager.artworkTint,
-                        barCount: 4,
+                        barCount: IslandWaveform.bars,
                         maxBarHeight: 13,
-                        barWidth: 2.5,
-                        spacing: 2.5
+                        barWidth: IslandWaveform.barWidth,
+                        spacing: IslandWaveform.spacing
                     )
                 } else {
                     MediaAudioVisualizer(
                         isPlaying: !manager.isStalled,
                         tint: manager.artworkTint,
-                        barCount: 4,
+                        barCount: IslandWaveform.bars,
                         maxBarHeight: 13,
-                        barWidth: 2.5,
-                        spacing: 2.5
+                        barWidth: IslandWaveform.barWidth,
+                        spacing: IslandWaveform.spacing
                     )
                 }
             }

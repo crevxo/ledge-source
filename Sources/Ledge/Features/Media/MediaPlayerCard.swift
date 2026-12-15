@@ -1,16 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// Large now-playing card for the open notch (Home tab).
-/// Artwork with tinted glow, marquee title/artist, draggable seek bar,
-/// transport + shuffle/repeat controls, source app icon, system volume slider.
+/// The now-playing player in the open notch.
 struct MediaPlayerCard: View {
     @ObservedObject private var manager = MusicManager.shared
     @ObservedObject private var lyrics = LyricsManager.shared
+    @ObservedObject private var settings = SettingsStore.shared
 
-    /// Artwork edge length — the integrator passes a smaller value when the
-    /// open nook is sized compact.
-    var artworkSize: CGFloat = 152
+    var artworkSize: CGFloat = 50
 
     var body: some View {
         Group {
@@ -28,178 +25,162 @@ struct MediaPlayerCard: View {
         .task(id: "\(manager.playback?.trackIdentity ?? "none")|\(lyrics.lyricsEnabled)") {
             await lyrics.load(for: manager.playback)
         }
+        // Spotify announces neither repeat nor shuffle changes, so while the
+        // player is open it is asked every couple of seconds.
+        .task(id: manager.playback?.bundleIdentifier ?? "") {
+            while !Task.isCancelled {
+                manager.refreshPlayerModes()
+                try? await Task.sleep(for: .seconds(1.5))
+            }
+        }
     }
 
     // MARK: Full player
 
+    /// Laid out like the iPhone's expanded Dynamic Island: a small cover beside
+    /// the title, the waveform top right, an inline progress row, and the
+    /// transport centred below, with shuffle and repeat at its edges.
     private func playerBody(_ playback: MediaPlaybackState) -> some View {
-        // The info column is height-bounded so the whole block centers as one
-        // unit in the (tall) card instead of stretching with dead space.
-        // The artwork adapts to the card's real width (it may share the tab
-        // with the calendar column) so the text column keeps room to breathe.
-        GeometryReader { geo in
-            let effectiveArtwork = min(artworkSize, max(96, geo.size.width - 250))
-            HStack(alignment: .center, spacing: geo.size.width < 430 ? 12 : 16) {
-                artwork(playback, size: effectiveArtwork)
-                VStack(alignment: .leading, spacing: 4) {
-                    sourceRow(playback)
-                    MediaMarqueeText(
-                        text: playback.title.isEmpty ? "Unknown title" : playback.title,
-                        font: .system(size: 15, weight: .semibold),
-                        color: .white,
-                        height: 20
-                    )
-                    MediaMarqueeText(
-                        text: subtitle(playback),
-                        font: .system(size: 12),
-                        color: .white.opacity(0.6),
-                        height: 16
-                    )
-                    if lyrics.lyricsEnabled, lyrics.isLoading || !lyrics.lines.isEmpty {
-                        SyncedLyricsView(playback: playback)
-                    }
-                    Spacer(minLength: 4)
-                    MediaSeekBar(
-                        playback: playback,
-                        tint: manager.artworkTint,
-                        onSeek: { manager.seek(to: $0) }
-                    )
-                    transportRow(playback)
-                    volumeRow
-                }
-                .frame(height: lyrics.lyricsEnabled && (lyrics.isLoading || !lyrics.lines.isEmpty)
-                       ? min(200, max(160, geo.size.height - 32))
-                       : 152)
+        VStack(spacing: 0) {
+            header(playback)
+            MediaSeekBar(
+                playback: playback,
+                tint: .white,
+                onSeek: { manager.seek(to: $0) }
+            )
+            .padding(.top, 18)
+            transportRow(playback)
+                .padding(.top, 16)
+            if settings.playerVolume {
+                volumeRow
+                    .padding(.top, 16)
             }
-            .padding(16)
-            .frame(width: geo.size.width, height: geo.size.height)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func subtitle(_ playback: MediaPlaybackState) -> String {
-        if playback.album.isEmpty || playback.album == playback.title {
-            return playback.artist
+    private func header(_ playback: MediaPlaybackState) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            artwork(playback, size: artworkSize)
+            VStack(alignment: .leading, spacing: 1) {
+                MediaMarqueeText(
+                    text: playback.title.isEmpty ? "Unknown title" : playback.title,
+                    font: .system(size: 15, weight: .semibold),
+                    color: .white,
+                    height: 19
+                )
+                // With lyrics on, the current line takes the artist's place.
+                if lyrics.lyricsEnabled, !lyrics.lines.isEmpty {
+                    LyricLine(playback: playback, fallback: playback.artist)
+                } else {
+                    MediaMarqueeText(
+                        text: playback.artist,
+                        font: .system(size: 13.5),
+                        color: .white.opacity(0.5),
+                        height: 17
+                    )
+                }
+            }
+            if manager.showVisualizer {
+                RealAudioWaveform(
+                    isPlaying: playback.isPlaying,
+                    isStalled: manager.isStalled,
+                    tint: manager.artworkTint,
+                    barCount: IslandWaveform.bars,
+                    maxBarHeight: 12,
+                    barWidth: IslandWaveform.barWidth,
+                    spacing: IslandWaveform.spacing
+                )
+            }
         }
-        if playback.artist.isEmpty { return playback.album }
-        return "\(playback.artist) — \(playback.album)"
     }
 
     private func artwork(_ playback: MediaPlaybackState, size: CGFloat) -> some View {
-        ZStack {
+        let shape = RoundedRectangle(cornerRadius: size * 0.2, style: .continuous)
+        return ZStack {
             if let image = playback.artworkImage {
                 Image(nsImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
                     .frame(width: size, height: size)
-                    .clipShape(RoundedRectangle(cornerRadius: 7.5, style: .continuous))
-                    .shadow(color: manager.artworkTint.opacity(0.7), radius: 26, y: 2)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                            .stroke(Color.white.opacity(0.1), lineWidth: 1)
-                    )
+                    .clipShape(shape)
+                    .overlay(shape.stroke(Color.white.opacity(0.1), lineWidth: 0.5))
             } else {
-                // Some tracks genuinely have no artwork anywhere — a local file
-                // with no embedded image. The source app's icon at least says
-                // what is playing this, which a generic note does not.
-                RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                    .fill(Color.white.opacity(0.08))
+                // No cover anywhere, as with a local file without one. The
+                // source app's icon at least says what is playing.
+                shape
+                    .fill(Color.white.opacity(0.1))
                     .frame(width: size, height: size)
                     .overlay {
                         if let icon = manager.sourceAppIcon {
                             Image(nsImage: icon)
                                 .resizable()
                                 .aspectRatio(contentMode: .fit)
-                                .frame(width: size * 0.42, height: size * 0.42)
-                                .opacity(0.55)
+                                .frame(width: size * 0.5, height: size * 0.5)
+                                .opacity(0.6)
                         } else {
                             Image(systemName: "music.note")
-                                .font(.system(size: 40, weight: .light))
+                                .font(.system(size: size * 0.38, weight: .light))
                                 .foregroundStyle(.white.opacity(0.3))
                         }
                     }
             }
         }
         .scaleEffect(playback.isPlaying ? 1 : 0.94)
-        .opacity(playback.isPlaying ? 1 : 0.8)
         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: playback.isPlaying)
     }
 
-    private func sourceRow(_ playback: MediaPlaybackState) -> some View {
-        HStack(spacing: 5) {
-            if let icon = manager.sourceAppIcon {
-                Image(nsImage: icon)
-                    .resizable()
-                    .frame(width: 14, height: 14)
-            }
-            Text(playback.appName ?? playback.bundleIdentifier ?? "Now Playing")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.white.opacity(0.45))
-            Spacer(minLength: 0)
-            if manager.showVisualizer {
-                RealAudioWaveform(
-                    isPlaying: playback.isPlaying,
-                    isStalled: manager.isStalled,
-                    tint: manager.artworkTint,
-                    barCount: 4,
-                    maxBarHeight: 14,
-                    barWidth: 2.5,
-                    spacing: 2.5
-                )
-            }
-        }
-    }
-
+    /// Back, play and forward, centred and well apart. Shuffle and repeat sit
+    /// at the far edges when turned on in Settings.
     private func transportRow(_ playback: MediaPlaybackState) -> some View {
-        HStack(spacing: 0) {
-            MediaControlButton(
-                systemImage: "shuffle",
-                size: 12,
-                active: playback.shuffleMode.isOn,
-                tint: manager.artworkTint
-            ) { manager.toggleShuffle() }
-            Spacer()
-            HStack(spacing: 22) {
-                MediaControlButton(systemImage: "backward.fill", size: 15) {
+        ZStack {
+            HStack(spacing: 46) {
+                MediaControlButton(systemImage: "backward.fill", size: 20) {
                     manager.previousTrack()
                 }
                 MediaControlButton(
                     systemImage: playback.isPlaying ? "pause.fill" : "play.fill",
-                    size: 22
+                    size: 27
                 ) { manager.togglePlayPause() }
-                    .frame(width: 26)
-                MediaControlButton(systemImage: "forward.fill", size: 15) {
+                    .frame(width: 30)
+                MediaControlButton(systemImage: "forward.fill", size: 20) {
                     manager.nextTrack()
                 }
             }
-            Spacer()
-            MediaControlButton(
-                systemImage: playback.repeatMode == .one ? "repeat.1" : "repeat",
-                size: 12,
-                active: playback.repeatMode != .off,
-                tint: manager.artworkTint
-            ) { manager.cycleRepeatMode() }
+            if settings.playerShuffleRepeat {
+                HStack {
+                    MediaControlButton(
+                        systemImage: "shuffle",
+                        size: 12,
+                        active: playback.shuffleMode.isOn,
+                        toggle: true
+                    ) { manager.toggleShuffle() }
+                    Spacer()
+                    MediaControlButton(
+                        systemImage: playback.repeatMode == .one ? "repeat.1" : "repeat",
+                        size: 12,
+                        active: playback.repeatMode != .off,
+                        toggle: true
+                    ) { manager.cycleRepeatMode() }
+                }
+            }
         }
-        .padding(.vertical, 2)
     }
 
+    /// Lined up with the progress bar above it: the speaker where the elapsed
+    /// time sits, AirPlay where the remaining time sits.
     private var volumeRow: some View {
-        HStack(spacing: 7) {
-            Image(systemName: "speaker.fill")
-                .font(.system(size: 9))
-                .foregroundStyle(.white.opacity(0.4))
-            Slider(
-                value: Binding(
-                    get: { manager.systemVolume },
-                    set: { manager.setSystemVolume($0) }
-                ),
-                in: 0...1
+        HStack(spacing: 10) {
+            Image(systemName: "speaker.wave.2.fill")
+                .font(.system(size: 10))
+                .foregroundStyle(.white.opacity(0.5))
+                .frame(width: 30, alignment: .leading)
+            MediaVolumeBar(
+                value: manager.sliderVolume,
+                onChange: { manager.setSliderVolume($0) }
             )
-            .controlSize(.mini)
-            .tint(manager.artworkTint)
-            Image(systemName: "speaker.wave.3.fill")
-                .font(.system(size: 9))
-                .foregroundStyle(.white.opacity(0.4))
             AudioOutputPicker()
+                .frame(width: 34, alignment: .trailing)
         }
     }
 
@@ -247,13 +228,76 @@ struct MediaPlayerCard: View {
     }
 }
 
+// MARK: - Volume bar
+
+/// The same capsule as the progress bar, with no knob, as in the island and
+/// Control Center. Drag or click anywhere on it to set the level.
+private struct MediaVolumeBar: View {
+    let value: Double
+    let onChange: (Double) -> Void
+
+    @State private var hovering = false
+    @State private var dragging = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let height: CGFloat = (hovering || dragging) ? 8 : 5
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.2))
+                Capsule()
+                    .fill(Color.white.opacity(0.85))
+                    .frame(width: max(height, geo.size.width * min(max(value, 0), 1)))
+            }
+            .frame(height: height)
+            .frame(height: geo.size.height)
+            .animation(.easeOut(duration: 0.15), value: height)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        dragging = true
+                        onChange(min(max(drag.location.x / max(geo.size.width, 1), 0), 1))
+                    }
+                    .onEnded { _ in dragging = false }
+            )
+        }
+        .frame(height: 14)
+        .onHover { hovering = $0 }
+    }
+}
+
+// MARK: - Lyric line
+
+/// The current synced lyric as one line, in the artist's slot.
+private struct LyricLine: View {
+    let playback: MediaPlaybackState
+    let fallback: String
+    @ObservedObject private var manager = LyricsManager.shared
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { context in
+            let elapsed = playback.extrapolatedElapsed(at: context.date)
+            let index = manager.lines.lastIndex(where: { $0.time <= elapsed })
+            let text = index.flatMap { manager.lines.indices.contains($0) ? manager.lines[$0].text : nil } ?? ""
+            Text(text.isEmpty ? fallback : text)
+                .font(.system(size: 13.5, weight: text.isEmpty ? .regular : .medium))
+                .foregroundStyle(.white.opacity(text.isEmpty ? 0.5 : 0.85))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: 17)
+        }
+    }
+}
+
 // MARK: - Control button
 
 private struct MediaControlButton: View {
     let systemImage: String
     var size: CGFloat = 14
     var active: Bool = false
-    var tint: Color = .white
+    /// Shuffle and repeat: dim when off, white on a soft plate when on.
+    var toggle: Bool = false
     let action: () -> Void
 
     @State private var hovering = false
@@ -262,14 +306,23 @@ private struct MediaControlButton: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: size, weight: .semibold))
-                .foregroundStyle(active ? tint : .white.opacity(hovering ? 1 : 0.85))
-                .frame(minWidth: 20, minHeight: 20)
+                .foregroundStyle(.white.opacity(foregroundOpacity))
+                .frame(minWidth: toggle ? 26 : 24, minHeight: toggle ? 22 : 24)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.white.opacity(toggle && active ? 0.16 : 0))
+                )
                 .contentShape(Rectangle())
-                .scaleEffect(hovering ? 1.12 : 1)
         }
         .buttonStyle(.ledgePlain)
         .onHover { hovering = $0 }
-        .animation(.spring(response: 0.25, dampingFraction: 0.7), value: hovering)
+        .animation(.easeOut(duration: 0.15), value: hovering)
+        .animation(.easeOut(duration: 0.15), value: active)
+    }
+
+    private var foregroundOpacity: Double {
+        if toggle && !active { return hovering ? 0.7 : 0.4 }
+        return hovering ? 1 : 0.9
     }
 }
 
@@ -401,14 +454,16 @@ struct MediaSeekBar: View {
             }()
             let shownElapsed = isScrubbing ? scrubFraction * duration : elapsed
 
-            VStack(spacing: 3) {
+            HStack(spacing: 10) {
+                Text(MediaPlaybackState.formatTime(shownElapsed))
+                    .frame(minWidth: 30, alignment: .leading)
                 GeometryReader { geo in
-                    let barHeight: CGFloat = (hovering || isScrubbing) ? 7 : 4.5
+                    let barHeight: CGFloat = (hovering || isScrubbing) ? 8 : 5
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.16))
+                        Capsule().fill(Color.white.opacity(0.2))
                         if duration > 0 {
                             Capsule()
-                                .fill(tint)
+                                .fill(tint.opacity(0.85))
                                 .frame(width: max(barHeight, geo.size.width * fraction))
                         }
                     }
@@ -430,19 +485,13 @@ struct MediaSeekBar: View {
                             }
                     )
                 }
-                .frame(height: 12)
+                .frame(height: 14)
                 .onHover { hovering = $0 }
-
-                HStack {
-                    Text(MediaPlaybackState.formatTime(shownElapsed))
-                    Spacer()
-                    if duration > 0 {
-                        Text("-" + MediaPlaybackState.formatTime(max(duration - shownElapsed, 0)))
-                    }
-                }
-                .font(.system(size: 9, weight: .medium).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.4))
+                Text(duration > 0 ? "-" + MediaPlaybackState.formatTime(max(duration - shownElapsed, 0)) : "")
+                    .frame(minWidth: 34, alignment: .trailing)
             }
+            .font(.system(size: 11, weight: .medium).monospacedDigit())
+            .foregroundStyle(.white.opacity(0.5))
         }
     }
 }

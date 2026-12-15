@@ -12,6 +12,7 @@ enum ExpandedContent: Equatable {
     case media
     case capture(bundleID: String)
     case transfers
+    case request
 }
 
 @MainActor
@@ -31,12 +32,21 @@ final class NotchViewModel: ObservableObject {
     var openSize: CGSize {
         switch expanded {
         case .media: break
-        case .capture: return CGSize(width: 460, height: geometry.notchSize.height + 124)
+        // Same width as the player, so every activity is one island size.
+        case .capture:
+            return CGSize(width: max(340, settings.openWidth),
+                          height: IslandLayout.height(content: 50, notch: geometry.notchSize.height))
         case .transfers:
-            let rows = CGFloat(min(max(1, TransferMonitor.shared.transfers.count), TransferExpandedView.maxRows))
-            return CGSize(width: 480, height: geometry.notchSize.height + 52 + rows * 54)
+            return CGSize(width: max(340, settings.openWidth),
+                          height: IslandLayout.height(content: TransferExpandedView.cardHeight,
+                                                      notch: geometry.notchSize.height))
+        case .request:
+            return CGSize(width: max(340, settings.openWidth),
+                          height: IslandLayout.height(content: RequestExpandedView.height,
+                                                      notch: geometry.notchSize.height))
         }
-        return CGSize(width: max(480, settings.openWidth), height: max(250, settings.openHeight))
+        let extra = settings.playerVolume ? SettingsStore.volumeRowHeight : 0
+        return CGSize(width: max(340, settings.openWidth), height: max(180, settings.openHeight) + extra)
     }
 
     /// Width of the live-activity wing on ONE side of the cutout. Both sides
@@ -58,7 +68,25 @@ final class NotchViewModel: ObservableObject {
     init(geometry: NotchGeometry, settings: SettingsStore) {
         self.geometry = geometry
         self.settings = settings
+        // An AirDrop request or a call opens the island and holds it open
+        // until it is answered, declined, or goes away on its own.
+        requestCancellable = BannerRequestWatcher.shared.$request
+            .map { $0 != nil }
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] present in
+                guard let self else { return }
+                if present {
+                    if self.state == .open { self.expanded = .request } else { self.open() }
+                    self.isPinned = true
+                } else if self.expanded == .request {
+                    self.isPinned = false
+                    self.close()
+                }
+            }
     }
+    private var requestCancellable: AnyCancellable?
 
     // The iPhone island's expand and collapse curves (islandcn), run about 25% faster.
     static let openAnimation = Animation.spring(response: 0.39, dampingFraction: 0.824)
@@ -67,10 +95,14 @@ final class NotchViewModel: ObservableObject {
     func open() {
         closeTask?.cancel()
         guard state != .open else { return }
-        switch IslandCoordinator.shared.primary {
+        if BannerRequestWatcher.shared.request != nil {
+            expanded = .request
+        } else {
+            switch IslandCoordinator.shared.primary {
         case .capture(let session)?: expanded = .capture(bundleID: session.bundleID)
         case .transfers?: expanded = .transfers
         default: expanded = .media
+        }
         }
         // The containing NSPanel must widen before the surface can animate.
         // Animating this state mutation also animates the hosting view's local

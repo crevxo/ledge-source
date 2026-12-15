@@ -105,3 +105,10 @@ struct MediaPlaybackState {
         return String(format: "%d:%02d", m, s)
     }
 }
+
+extension MediaPlaybackState {
+    /// Spotify or Music, the players Ledge can script directly.
+    var scriptPlayerApp: MediaScriptPlayerController.PlayerApp? {
+        MediaScriptPlayerController.PlayerApp.allCases.first { $0.bundleIdentifier == bundleIdentifier }
+    }
+}

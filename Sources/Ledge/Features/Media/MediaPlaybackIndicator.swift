@@ -21,14 +21,10 @@ struct MediaAudioVisualizer: View {
     }
 
     private func bars(time: TimeInterval?) -> some View {
-        HStack(alignment: .center, spacing: spacing) {
-            ForEach(0..<barCount, id: \.self) { index in
-                Capsule(style: .continuous)
-                    .fill(tint)
-                    .frame(width: barWidth, height: barHeight(index: index, time: time))
-            }
-        }
-        .frame(height: maxBarHeight)
+        WaveformBars(
+            heights: (0..<barCount).map { barHeight(index: $0, time: time) },
+            maxHeight: maxBarHeight, barWidth: barWidth, spacing: spacing, tint: tint
+        )
     }
 
     private func barHeight(index: Int, time: TimeInterval?) -> CGFloat {
@@ -39,5 +35,69 @@ struct MediaAudioVisualizer: View {
                     + sin(time * speed * 1.7 + phase * 2.3)) / 2
         let normalized = (wave + 1) / 2
         return max(2.5, maxBarHeight * (0.25 + 0.75 * CGFloat(normalized)))
+    }
+}
+
+/// The waveform's bars everywhere in Ledge: thin and six across, as in the
+/// iPhone's Dynamic Island.
+enum IslandWaveform {
+    static let bars = 6
+    /// Whole device pixels at 2x, so every bar renders the same width.
+    static let barWidth: CGFloat = 1.5
+    static let spacing: CGFloat = 2
+}
+
+/// Draws waveform bars on the pixel grid. Laid out by SwiftUI, thin bars
+/// land on fractional positions and antialias to different widths, which
+/// reads as bars of varying thickness.
+struct WaveformBars: View {
+    let heights: [CGFloat]
+    let maxHeight: CGFloat
+    let barWidth: CGFloat
+    let spacing: CGFloat
+    let tint: Color
+    @Environment(\.displayScale) private var scale
+
+    var body: some View {
+        let count = CGFloat(heights.count)
+        let width = count * barWidth + max(0, count - 1) * spacing
+        Canvas { context, size in
+            let snap = { (value: CGFloat) in (value * scale).rounded() / scale }
+            let w = max(1 / scale, snap(barWidth))
+            for (index, height) in heights.enumerated() {
+                let h = max(w, snap(min(height, size.height)))
+                let rect = CGRect(
+                    x: snap(CGFloat(index) * (barWidth + spacing)),
+                    y: snap((size.height - h) / 2),
+                    width: w,
+                    height: h
+                )
+                context.fill(Path(roundedRect: rect, cornerRadius: w / 2), with: .color(tint))
+            }
+        }
+        .frame(width: (width * scale).rounded(.up) / scale, height: maxHeight)
+        .modifier(PixelAligned())
+    }
+}
+
+/// Nudges a view onto the device pixel grid wherever its parent puts it.
+struct PixelAligned: ViewModifier {
+    @Environment(\.displayScale) private var scale
+    @State private var offset = CGSize.zero
+
+    func body(content: Content) -> some View {
+        content
+            .background(GeometryReader { proxy in
+                Color.clear
+                    .onAppear { update(proxy.frame(in: .global).origin) }
+                    .onChange(of: proxy.frame(in: .global).origin) { _, origin in update(origin) }
+            })
+            .offset(offset)
+    }
+
+    private func update(_ origin: CGPoint) {
+        let snap = { (value: CGFloat) in (value * scale).rounded() / scale - value }
+        let next = CGSize(width: snap(origin.x), height: snap(origin.y))
+        if next != offset { offset = next }
     }
 }

@@ -349,18 +349,18 @@ final class MediaScriptPlayerController {
         tell("set player position to \(Int(seconds))")
     }
 
-    func setShuffle(_ on: Bool) {
-        switch commandTarget() {
-        case .spotify: tell("set shuffling to \(on)")
-        case .appleMusic: tell("set shuffle enabled to \(on)")
+    func setShuffle(_ on: Bool, in app: PlayerApp? = nil) {
+        switch app ?? commandTarget() {
+        case .spotify: tell("set shuffling to \(on)", in: .spotify)
+        case .appleMusic: tell("set shuffle enabled to \(on)", in: .appleMusic)
         case nil: break
         }
     }
 
-    func setRepeat(_ mode: MediaPlaybackState.RepeatMode) {
-        switch commandTarget() {
+    func setRepeat(_ mode: MediaPlaybackState.RepeatMode, in app: PlayerApp? = nil) {
+        switch app ?? commandTarget() {
         case .spotify:
-            tell("set repeating to \(mode != .off)")
+            tell("set repeating to \(mode != .off)", in: .spotify)
         case .appleMusic:
             let value: String
             switch mode {
@@ -368,7 +368,7 @@ final class MediaScriptPlayerController {
             case .one: value = "one"
             case .all: value = "all"
             }
-            tell("set song repeat to \(value)")
+            tell("set song repeat to \(value)", in: .appleMusic)
         case nil:
             break
         }
@@ -380,8 +380,9 @@ final class MediaScriptPlayerController {
         return PlayerApp.allCases.first(where: \.isRunning)
     }
 
-    private func tell(_ command: String, onFailure: (@MainActor () -> Void)? = nil) {
-        guard let app = commandTarget() else {
+    private func tell(_ command: String, in target: PlayerApp? = nil,
+                      onFailure: (@MainActor () -> Void)? = nil) {
+        guard let app = target ?? commandTarget() else {
             onFailure?()
             return
         }
@@ -427,6 +428,65 @@ final class MediaScriptPlayerController {
         guard let descriptor = execution.descriptor else { return nil }
         let value = descriptor.doubleValue
         return value.isFinite && value >= 0 ? value : nil
+    }
+
+    // MARK: Shuffle and repeat
+
+    /// The player's real shuffle and repeat. Spotify publishes neither through
+    /// the system's now-playing info, so it has to be asked. Only read when
+    /// Automation access already exists.
+    func playerModes(bundleID: String?) async
+        -> (shuffle: MediaPlaybackState.ShuffleMode, repeatMode: MediaPlaybackState.RepeatMode)? {
+        guard let app = PlayerApp.allCases.first(where: { $0.bundleIdentifier == bundleID }),
+              app.isRunning, Self.automationGranted(to: app) else { return nil }
+        let source: String
+        switch app {
+        case .spotify:
+            source = "tell application \"Spotify\" to return ((shuffling as string) & \"|\" & (repeating as string))"
+        case .appleMusic:
+            source = "tell application \"Music\" to return ((shuffle enabled as string) & \"|\" & (song repeat as string))"
+        }
+        let execution = await Self.execute(source)
+        guard let parts = execution.descriptor?.stringValue?.lowercased().split(separator: "|"),
+              parts.count == 2 else { return nil }
+        let shuffle: MediaPlaybackState.ShuffleMode = parts[0] == "true" ? .songs : .off
+        let repeatMode: MediaPlaybackState.RepeatMode
+        switch parts[1] {
+        case "true", "all": repeatMode = .all
+        case "one": repeatMode = .one
+        default: repeatMode = .off
+        }
+        return (shuffle, repeatMode)
+    }
+
+    // MARK: Player volume
+
+    /// The player's own volume, 0...1. Read only when Automation access already
+    /// exists, so opening the notch never raises a permission prompt.
+    func playerVolume(bundleID: String?) async -> Double? {
+        guard let app = PlayerApp.allCases.first(where: { $0.bundleIdentifier == bundleID }),
+              app.isRunning, Self.automationGranted(to: app) else { return nil }
+        let execution = await Self.execute("tell application \"\(app.scriptTarget)\" to return sound volume")
+        guard let descriptor = execution.descriptor else { return nil }
+        let value = Double(descriptor.int32Value) / 100
+        return min(max(value, 0), 1)
+    }
+
+    /// Sets the player's own volume. The first call may ask for Automation
+    /// access; false when it was refused or the player rejected it.
+    func setPlayerVolume(_ value: Double, bundleID: String?) async -> Bool {
+        guard let app = PlayerApp.allCases.first(where: { $0.bundleIdentifier == bundleID }),
+              app.isRunning else { return false }
+        let percent = Int((min(max(value, 0), 1) * 100).rounded())
+        let execution = await Self.execute("tell application \"\(app.scriptTarget)\" to set sound volume to \(percent)")
+        handleScriptError(execution.errorCode)
+        return execution.errorCode == nil
+    }
+
+    private static func automationGranted(to app: PlayerApp) -> Bool {
+        let target = NSAppleEventDescriptor(bundleIdentifier: app.bundleIdentifier)
+        guard let descriptor = target.aeDesc else { return false }
+        return AEDeterminePermissionToAutomateTarget(descriptor, typeWildCard, typeWildCard, false) == noErr
     }
 
     private nonisolated static func execute(_ source: String) async -> ScriptExecution {

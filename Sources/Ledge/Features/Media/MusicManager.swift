@@ -77,6 +77,8 @@ final class MusicManager: ObservableObject {
     @Published private(set) var quickPeekPlayback: MediaPlaybackState?
     /// System output volume 0...1 (read lazily; see `refreshSystemVolume`).
     @Published private(set) var systemVolume: Double = 0.5
+    /// Spotify's or Music's own volume 0...1, once known.
+    @Published private(set) var playerVolume: Double?
 
     /// Whether the adapter's dylib + perl script could be located at all
     /// (false when build-app.sh did not bundle them — see INTEGRATION.md).
@@ -94,6 +96,12 @@ final class MusicManager: ObservableObject {
     }
     @AppStorage("media.showVisualizer") var showVisualizer = true {
         willSet { objectWillChange.send() }
+    }
+    /// What the player card's volume slider moves: "player" (Spotify's or
+    /// Music's own volume, falling back to the Mac for other apps) or "system".
+    @AppStorage("media.volumeTarget") var volumeTarget = "player" {
+        willSet { objectWillChange.send() }
+        didSet { if oldValue != volumeTarget { refreshSystemVolume(force: true) } }
     }
     @AppStorage("media.remoteArtwork") var remoteArtworkEnabled = false {
         willSet { objectWillChange.send() }
@@ -160,6 +168,9 @@ final class MusicManager: ObservableObject {
     @Published private(set) var isStalled = false
     private var iconCacheBundleID: String?
     private var pendingVolumeWrite: DispatchWorkItem?
+    private var playerVolumeTarget: Double?
+    private var playerVolumeWriter: Task<Void, Never>?
+    private var playerVolumeBundleID: String?
     private var volumeObserver: AnyCancellable?
 
     private init() {
@@ -600,6 +611,12 @@ final class MusicManager: ObservableObject {
         applyArtworkColors(for: image)
     }
 
+    /// Puts a sample track on screen without a player, for rendered previews.
+    func showPreview(_ state: MediaPlaybackState) {
+        playback = state
+        applyArtworkColors(for: state.artworkImage)
+    }
+
     private func applyArtworkColors(for image: NSImage?) {
         let colors = MediaArtworkColor.colors(for: image)
         artworkTint = colors.tint
@@ -623,6 +640,11 @@ final class MusicManager: ObservableObject {
         }
 
         // Recompute the tint only when the artwork actually changed.
+        if current.trackIdentity != previous?.trackIdentity
+            || current.bundleIdentifier != previous?.bundleIdentifier {
+            refreshPlayerModes()
+        }
+
         let artworkChanged = current.artworkImage !== previous?.artworkImage
         if artworkChanged {
             applyArtworkColors(for: current.artworkImage)
@@ -635,6 +657,7 @@ final class MusicManager: ObservableObject {
         // Cache the source app icon per bundle id.
         if current.bundleIdentifier != iconCacheBundleID {
             iconCacheBundleID = current.bundleIdentifier
+            refreshPlayerVolume()
             if let bid = current.bundleIdentifier,
                let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bid) {
                 sourceAppIcon = NSWorkspace.shared.icon(forFile: url.path)
@@ -736,7 +759,12 @@ final class MusicManager: ObservableObject {
     func toggleShuffle() {
         let current = playback?.shuffleMode ?? .off
         let next: MediaPlaybackState.ShuffleMode = current == .off ? .songs : .off
-        if usingScriptFallback {
+        // Spotify ignores the system's shuffle and repeat commands, so the
+        // players Ledge can script are always told directly.
+        modesSettleUntil = Date().addingTimeInterval(2)
+        if let app = playback?.scriptPlayerApp {
+            scriptController.setShuffle(next.isOn, in: app)
+        } else if usingScriptFallback {
             scriptController.setShuffle(next.isOn)
         } else {
             // MediaRemote's wire enum is 1-based: 1 off, 2 albums, 3 songs.
@@ -762,7 +790,17 @@ final class MusicManager: ObservableObject {
         case .all: next = .one
         case .one: next = .off
         }
-        if usingScriptFallback {
+        modesSettleUntil = Date().addingTimeInterval(2)
+        if let app = playback?.scriptPlayerApp {
+            // Spotify's scripting has repeat on or off and no repeat-one, so
+            // Ledge keeps the song looping itself; Spotify stays on repeat.
+            if app == .spotify {
+                spotifyRepeatOne = next == .one
+                if next != .one { scriptController.setRepeat(next, in: app) }
+            } else {
+                scriptController.setRepeat(next, in: app)
+            }
+        } else if usingScriptFallback {
             scriptController.setRepeat(next)
         } else {
             // MediaRemote's wire enum is 1-based: 1 off, 2 one, 3 all.
@@ -781,6 +819,117 @@ final class MusicManager: ObservableObject {
     func refreshSystemVolume(force: Bool = false) {
         let value = Double(HUDVolumeManager.shared.volume)
         if force || systemVolume != value { systemVolume = value }
+        refreshPlayerVolume()
+        refreshPlayerModes()
+    }
+
+    // MARK: Player volume
+
+    /// True when the slider moves the current player's own volume.
+    var sliderControlsPlayer: Bool {
+        volumeTarget == "player" && !automationPermissionDenied && playback?.scriptPlayerApp != nil
+    }
+
+    /// What the slider shows. The Mac's volume stands in until the player's
+    /// own is known, which needs Automation access.
+    var sliderVolume: Double {
+        sliderControlsPlayer ? (playerVolume ?? systemVolume) : systemVolume
+    }
+
+    func setSliderVolume(_ value: Double) {
+        guard sliderControlsPlayer, let bundleID = playback?.bundleIdentifier else {
+            setSystemVolume(value)
+            return
+        }
+        let clamped = min(max(value, 0), 1)
+        playerVolume = clamped
+        playerVolumeBundleID = bundleID
+        playerVolumeTarget = clamped
+        guard playerVolumeWriter == nil else { return }
+        // One write at a time, always the newest value: a script round trip is
+        // slower than a drag, and queueing every step would lag behind it.
+        playerVolumeWriter = Task { @MainActor [weak self] in
+            while let self, let target = self.playerVolumeTarget {
+                self.playerVolumeTarget = nil
+                let ok = await self.scriptController.setPlayerVolume(target, bundleID: bundleID)
+                if !ok { self.playerVolume = nil; break }
+            }
+            self?.playerVolumeWriter = nil
+        }
+    }
+
+    /// Shows the player's real shuffle and repeat when the player or track
+    /// changes, since Spotify doesn't report them.
+    func refreshPlayerModes() {
+        guard let current = playback, let app = current.scriptPlayerApp else { return }
+        let identity = current.trackIdentity
+        Task { @MainActor [weak self] in
+            guard let modes = await self?.scriptController.playerModes(bundleID: current.bundleIdentifier),
+                  let self, var state = self.playback, state.trackIdentity == identity,
+                  // A click is still reaching the player; don't undo it.
+                  Date() >= self.modesSettleUntil else { return }
+            var repeatMode = modes.repeatMode
+            if app == .spotify {
+                // Repeat turned off in Spotify ends Ledge's song loop too.
+                if repeatMode == .off { self.spotifyRepeatOne = false }
+                if self.spotifyRepeatOne { repeatMode = .one }
+            }
+            guard state.shuffleMode != modes.shuffle || state.repeatMode != repeatMode else { return }
+            state.shuffleMode = modes.shuffle
+            state.repeatMode = repeatMode
+            self.playback = state
+        }
+    }
+
+    // MARK: Spotify repeat-one
+
+    /// Loops the current Spotify song by seeking back to the start just before
+    /// it ends. Spotify stays on plain repeat underneath.
+    private var spotifyRepeatOne = false {
+        didSet {
+            guard spotifyRepeatOne != oldValue else { return }
+            repeatOneTask?.cancel()
+            repeatOneTask = nil
+            guard spotifyRepeatOne else { return }
+            scriptController.setRepeat(.all, in: .spotify)
+            repeatOneTask = Task { @MainActor [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(400))
+                    guard let self, self.spotifyRepeatOne else { return }
+                    await self.loopSpotifyIfAtEnd()
+                }
+            }
+        }
+    }
+    private var repeatOneTask: Task<Void, Never>?
+    private var modesSettleUntil = Date.distantPast
+
+    private func loopSpotifyIfAtEnd() async {
+        guard let state = playback, state.scriptPlayerApp == .spotify,
+              state.isPlaying, state.duration > 3 else { return }
+        // The estimate is cheap; only near the end is the real position asked.
+        guard state.duration - state.extrapolatedElapsed(at: Date()) < 3,
+              let position = await scriptController.playerPosition(bundleID: state.bundleIdentifier),
+              state.duration - position < 0.9 else { return }
+        scriptController.seek(to: 0)
+        try? await Task.sleep(for: .seconds(2))
+    }
+
+    private func refreshPlayerVolume() {
+        guard sliderControlsPlayer, let bundleID = playback?.bundleIdentifier else {
+            playerVolume = nil
+            playerVolumeBundleID = nil
+            return
+        }
+        if playerVolumeBundleID != bundleID { playerVolume = nil }
+        guard playerVolumeWriter == nil else { return }
+        Task { @MainActor [weak self] in
+            guard let value = await self?.scriptController.playerVolume(bundleID: bundleID),
+                  let self, self.playerVolumeWriter == nil,
+                  self.playback?.bundleIdentifier == bundleID else { return }
+            self.playerVolume = value
+            self.playerVolumeBundleID = bundleID
+        }
     }
 
     /// Live slider updates: published immediately, written with a short throttle.

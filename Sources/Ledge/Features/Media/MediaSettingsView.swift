@@ -5,6 +5,7 @@ import SwiftUI
 /// settings window.
 struct MediaSettingsView: View {
     @ObservedObject private var manager = MusicManager.shared
+    @ObservedObject private var settings = SettingsStore.shared
     @AppStorage("media.lyricsEnabled") private var lyricsEnabled = false
     @AppStorage("media.realAudioWaveform") private var realAudioWaveform = true
     @AppStorage("liveActivities.wingLiveLevels") private var wingLiveLevels = false
@@ -60,6 +61,15 @@ struct MediaSettingsView: View {
                     }
                     Toggle("Live audio in the notch too", isOn: $wingLiveLevels)
                         .padding(.leading, 16)
+                }
+                Toggle("Shuffle and repeat", isOn: $settings.playerShuffleRepeat)
+                Toggle("Volume and AirPlay", isOn: $settings.playerVolume)
+                if settings.playerVolume {
+                    Picker("Volume controls", selection: $manager.volumeTarget) {
+                        Text("Player").tag("player")
+                        Text("Mac").tag("system")
+                    }
+                    .padding(.leading, 16)
                 }
                 Toggle("Synced lyrics", isOn: $lyricsEnabled)
                 Toggle("Find missing artwork online", isOn: $manager.remoteArtworkEnabled)

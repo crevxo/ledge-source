@@ -38,15 +38,22 @@ final class SettingsStore: ObservableObject {
     @AppStorage("notchFit.widthOffset") var notchWidthOffset = 0.0 { willSet { objectWillChange.send() } }
 
     // MARK: Appearance
-    @AppStorage("openCornerRadius") var openCornerRadius = 24.0 { willSet { objectWillChange.send() } }
+    @AppStorage("openCornerRadius") var openCornerRadius = 32.0 { willSet { objectWillChange.send() } }
     @AppStorage("showBorderGlow") var showBorderGlow = false { willSet { objectWillChange.send() } }
     /// "black" | "gradient" | "artwork"
     @AppStorage("appearance.backgroundStyle") var backgroundStyle = "black" { willSet { objectWillChange.send() } }
     @AppStorage("appearance.gradientStartHex") var gradientStartHex = "#101018" { willSet { objectWillChange.send() } }
     @AppStorage("appearance.gradientEndHex") var gradientEndHex = "#000000" { willSet { objectWillChange.send() } }
     @AppStorage("appearance.accentHex") var accentHex = "#6474F0" { willSet { objectWillChange.send() } }
-    @AppStorage("appearance.openWidth") var openWidth = 480.0 { willSet { objectWillChange.send() } }
-    @AppStorage("appearance.openHeight") var openHeight = 250.0 { willSet { objectWillChange.send() } }
+    @AppStorage("appearance.openWidth") var openWidth = 360.0 { willSet { objectWillChange.send() } }
+    @AppStorage("appearance.openHeight") var openHeight = 200.0 { willSet { objectWillChange.send() } }
+
+    /// The player is as minimal as the iPhone's island by default; these add
+    /// Ledge's extra controls back.
+    @AppStorage("player.shuffleRepeat") var playerShuffleRepeat = false { willSet { objectWillChange.send() } }
+    @AppStorage("player.volume") var playerVolume = false { willSet { objectWillChange.send() } }
+    /// Extra height the volume row needs, added to the player's own height.
+    static let volumeRowHeight: CGFloat = 30
 
     var accentColor: Color { Color(hex: accentHex) }
 
@@ -71,6 +78,8 @@ final class SettingsStore: ObservableObject {
     /// Downloads, AirDrops and Finder copies arriving in Downloads.
     @AppStorage("island.transfers") var transferActivity = true { willSet { objectWillChange.send() } }
     @AppStorage("island.capsLock") var capsLockAlerts = true { willSet { objectWillChange.send() } }
+    /// AirDrop requests and incoming calls, answered from the island.
+    @AppStorage("island.requests") var requestActivity = true { willSet { objectWillChange.send() } }
     /// How brief alerts appear: glass pills below the notch, or inside it.
     @AppStorage("island.alertStyle") var alertStyle: AlertStyle = .pill { willSet { objectWillChange.send() } }
 

@@ -43,10 +43,10 @@ struct MediaQuickPeekView: View {
                     MediaAudioVisualizer(
                         isPlaying: playback.isPlaying && !manager.isStalled,
                         tint: pillTint,
-                        barCount: 3,
+                        barCount: IslandWaveform.bars,
                         maxBarHeight: 10,
-                        barWidth: 2,
-                        spacing: 2
+                        barWidth: IslandWaveform.barWidth,
+                        spacing: IslandWaveform.spacing
                     )
                 }
             }

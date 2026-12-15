@@ -66,11 +66,11 @@ struct GeneralSettingsView: View {
                         .padding(.leading, 16)
                 }
                 numberSlider("Corner radius", $settings.openCornerRadius, range: 10...40,
-                             step: 1, defaultValue: 24, format: "%.0f")
-                numberSlider("Player width", $settings.openWidth, range: 480...1000,
-                             step: 10, defaultValue: 480, format: "%.0f")
-                numberSlider("Player height", $settings.openHeight, range: 250...450,
-                             step: 10, defaultValue: 250, format: "%.0f")
+                             step: 1, defaultValue: 32, format: "%.0f")
+                numberSlider("Player width", $settings.openWidth, range: 340...1000,
+                             step: 10, defaultValue: 360, format: "%.0f")
+                numberSlider("Player height", $settings.openHeight, range: 180...450,
+                             step: 10, defaultValue: 200, format: "%.0f")
             }
 
             Section("Displays") {
@@ -204,6 +204,7 @@ struct ActivitiesSettingsView: View {
                 Toggle("Song changes", isOn: $settings.mediaLiveActivity)
                 Toggle("Microphone and camera", isOn: $settings.captureActivity)
                 Toggle("Downloads and AirDrop", isOn: $settings.transferActivity)
+                Toggle("AirDrop requests and calls", isOn: $settings.requestActivity)
             }
             .disabled(!settings.liveActivitiesEnabled)
 

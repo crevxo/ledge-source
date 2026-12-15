@@ -6,3 +6,4 @@ DerivedData/
 dist/
 *.app
 .DS_Store
+previews/

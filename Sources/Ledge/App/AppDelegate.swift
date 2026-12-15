@@ -14,6 +14,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var appliedBluetoothWanted: Bool?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if let index = CommandLine.arguments.firstIndex(of: "--render-preview"),
+           CommandLine.arguments.indices.contains(index + 1) {
+            NotchPreviewRenderer.render(to: URL(fileURLWithPath: CommandLine.arguments[index + 1]))
+            return
+        }
         NSApp.setActivationPolicy(.accessory)
         rebuildControllers()
         setupStatusItem()
@@ -81,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         MediaKeyInterceptor.shared.start()
         IslandCoordinator.shared.start()
+        BannerRequestWatcher.shared.start()
 
         // Bluetooth triggers a modal permission prompt on first use, which blocks
         // the main thread. Deferred so it never lands in the middle of launch.
@@ -146,6 +152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if toggleHotKey == nil {
             NSLog("Ledge: global hotkey ⌥⌘N registration failed (conflict with another app?)")
         }
+
     }
 
     private func scheduleFeatureStateSync() {

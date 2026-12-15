@@ -665,14 +665,10 @@ struct RealAudioWaveform: View {
         // published updates from the analyser, so running a second 60 Hz timer
         // alongside them would redraw the same bars twice.
         TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isPlaying || realAudioEnabled)) { timeline in
-            HStack(alignment: .center, spacing: spacing) {
-                ForEach(0..<barCount, id: \.self) { index in
-                    Capsule(style: .continuous)
-                        .fill(tint)
-                        .frame(width: barWidth, height: height(for: index, at: timeline.date))
-                }
-            }
-            .frame(height: maxBarHeight)
+            WaveformBars(
+                heights: (0..<barCount).map { height(for: $0, at: timeline.date) },
+                maxHeight: maxBarHeight, barWidth: barWidth, spacing: spacing, tint: tint
+            )
         }
         .onAppear { updateCapture() }
         .onDisappear { if ownsCapture { meter.release(); ownsCapture = false } }

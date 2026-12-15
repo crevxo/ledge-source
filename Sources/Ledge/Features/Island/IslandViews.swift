@@ -170,7 +170,8 @@ struct IslandMinimalBubble: View {
                     .clipShape(Circle())
             } else {
                 MediaAudioVisualizer(isPlaying: true, tint: music.artworkTint,
-                                     barCount: 3, maxBarHeight: 12, barWidth: 2.5, spacing: 2)
+                                     barCount: IslandWaveform.bars, maxBarHeight: 12,
+                                     barWidth: IslandWaveform.barWidth, spacing: IslandWaveform.spacing)
             }
         case .capture(let session):
             CaptureGlyph(session: session, size: 13)
@@ -252,7 +253,7 @@ struct TransferGlyph: View {
     private var symbol: String {
         switch kind {
         case .download: return "arrow.down.circle.fill"
-        case .airDrop: return "antenna.radiowaves.left.and.right"
+        case .airDrop: return "dot.radiowaves.left.and.right"
         case .copy: return "doc.on.doc.fill"
         }
     }
@@ -387,142 +388,239 @@ private struct BluetoothAlertDetail: View {
 
 // MARK: - Expanded
 
-/// What the island opens into for a call or recording.
+/// What the island opens into for a call or recording: the app, what it is
+/// using, and for how long.
 struct CaptureExpandedView: View {
     let session: CaptureSession
 
     var body: some View {
-        HStack(spacing: 14) {
-            if session.bundleID == "camera" {
-                identity
-            } else {
-                Button { AppLauncher.activate(bundleID: session.bundleID) } label: {
-                    identity.contentShape(Rectangle())
-                }
-                .buttonStyle(.ledgePlain)
-                .help("Open \(session.appName)")
-            }
-
-            Spacer(minLength: 8)
-            ElapsedTime(since: session.since, size: 24)
-                .foregroundStyle(CaptureGlyph.color(for: session))
-        }
-        .padding(.horizontal, 6)
-    }
-
-    private var identity: some View {
         HStack(spacing: 12) {
             AppIcon(bundleID: session.bundleID, fallbackSymbol: session.usesCamera ? "video.fill" : "mic.fill")
-                .frame(width: 44, height: 44)
-            VStack(alignment: .leading, spacing: 5) {
+                .frame(width: 46, height: 46)
+            VStack(alignment: .leading, spacing: 2) {
                 Text(session.appName)
                     .font(.system(size: 15, weight: .semibold))
                     .lineLimit(1)
-                HStack(spacing: 6) {
-                    if session.usesMicrophone { badge("Microphone", "mic.fill", .orange) }
-                    if session.usesCamera { badge("Camera", "video.fill", .green) }
-                }
+                Text(usage)
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .lineLimit(1)
             }
+            Spacer(minLength: 8)
+            ElapsedTime(since: session.since, size: 22)
+                .foregroundStyle(CaptureGlyph.color(for: session))
         }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if session.bundleID != "camera" { AppLauncher.activate(bundleID: session.bundleID) }
+        }
+        .help(session.bundleID == "camera" ? "" : "Open \(session.appName)")
     }
 
-    private func badge(_ title: String, _ symbol: String, _ color: Color) -> some View {
-        Label(title, systemImage: symbol)
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(color)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(Capsule().fill(color.opacity(0.16)))
+    private var usage: String {
+        switch (session.usesMicrophone, session.usesCamera) {
+        case (true, true): return "Microphone and camera"
+        case (false, true): return "Camera"
+        default: return "Microphone"
+        }
     }
 }
 
-/// What the island opens into while files are arriving.
+/// What the island opens into while files arrive, laid out like the iPhone's
+/// AirDrop card: what is happening on the left, the file on the right, and one
+/// action below.
 struct TransferExpandedView: View {
     @ObservedObject private var monitor = TransferMonitor.shared
 
     var body: some View {
-        VStack(spacing: 10) {
-            ForEach(monitor.transfers.prefix(TransferExpandedView.maxRows)) { transfer in
-                row(transfer)
-            }
-            if monitor.transfers.isEmpty {
-                Label("Done", systemImage: "checkmark.circle.fill")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.green)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+        if let transfer = monitor.transfers.first {
+            card(transfer, others: monitor.transfers.count - 1)
+        } else {
+            Label("Done", systemImage: "checkmark.circle.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.85))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(.horizontal, 6)
     }
 
-    static let maxRows = 3
+    /// The card's height below the cutout.
+    static let cardHeight: CGFloat = 160
 
-    private func row(_ transfer: FileTransfer) -> some View {
-        HStack(spacing: 10) {
-            Group {
-                if let url = transfer.fileURL {
-                    Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
-                        .resizable()
-                } else {
-                    TransferGlyph(kind: transfer.kind, size: 22)
+    private func card(_ transfer: FileTransfer, others: Int) -> some View {
+        VStack(spacing: 16) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    TransferGlyph(kind: transfer.kind, size: 24)
+                        .frame(height: 30, alignment: .leading)
+                        .padding(.bottom, 6)
+                    Text(title(transfer.kind))
+                        .font(.system(size: 15, weight: .semibold))
+                    Text(others > 0 ? "\(transfer.name) and \(others) more" : transfer.name)
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(.white.opacity(0.5))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 }
-            }
-            .frame(width: 32, height: 32)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(transfer.name)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                // Drawn rather than a ProgressView, which ignores `tint` on macOS
-                // and renders in the system grey.
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.14))
-                        Capsule()
-                            .fill(Color(red: 0.36, green: 0.63, blue: 1))
-                            .frame(width: max(4, geo.size.width * transfer.fractionCompleted))
-                            .animation(.easeOut(duration: 0.25), value: transfer.fractionCompleted)
+                Spacer(minLength: 8)
+                Group {
+                    if let url = transfer.fileURL {
+                        Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable()
+                    } else {
+                        Image(nsImage: NSWorkspace.shared.icon(for: .data)).resizable()
                     }
                 }
-                .frame(height: 5)
-                Text(detail(transfer))
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.5))
-                    .monospacedDigit()
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 58, height: 58)
             }
-
+            progress(transfer)
             if let url = transfer.fileURL {
-                Button {
+                Button("Show in Finder") {
                     NSWorkspace.shared.activateFileViewerSelecting([url])
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 11, weight: .semibold))
-                        .frame(width: 26, height: 26)
-                        .background(Circle().fill(Color.white.opacity(0.1)))
                 }
-                .buttonStyle(.ledgePlain)
-                .help("Show in Finder")
+                .buttonStyle(IslandCapsuleButtonStyle())
             }
+        }
+    }
+
+    private func progress(_ transfer: FileTransfer) -> some View {
+        HStack(spacing: 10) {
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.2))
+                    Capsule()
+                        .fill(Color.white.opacity(0.85))
+                        .frame(width: max(5, geo.size.width * transfer.fractionCompleted))
+                        .animation(.easeOut(duration: 0.25), value: transfer.fractionCompleted)
+                }
+            }
+            .frame(height: 5)
+            Text(detail(transfer))
+                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.5))
+                .fixedSize()
+        }
+    }
+
+    private func title(_ kind: FileTransfer.Kind) -> String {
+        switch kind {
+        case .airDrop: return "AirDrop"
+        case .download: return "Downloading"
+        case .copy: return "Copying"
         }
     }
 
     private func detail(_ transfer: FileTransfer) -> String {
-        var parts: [String] = []
-        if transfer.totalBytes > 0 {
-            let formatter = ByteCountFormatter()
-            formatter.countStyle = .file
-            parts.append("\(formatter.string(fromByteCount: transfer.completedBytes)) of \(formatter.string(fromByteCount: transfer.totalBytes))")
-        } else {
-            parts.append("\(Int((transfer.fractionCompleted * 100).rounded()))%")
-        }
-        if let remaining = transfer.secondsRemaining {
+        if let remaining = transfer.secondsRemaining, remaining >= 1 {
             let formatter = DateComponentsFormatter()
             formatter.unitsStyle = .abbreviated
             formatter.maximumUnitCount = 1
-            if let text = formatter.string(from: remaining) { parts.append("\(text) left") }
+            if let text = formatter.string(from: remaining) { return "\(text) left" }
         }
-        return parts.joined(separator: " · ")
+        return "\(Int((transfer.fractionCompleted * 100).rounded()))%"
+    }
+}
+
+/// An AirDrop request or a call, as the iPhone island shows them: who and
+/// what on top, Decline and Accept below.
+struct RequestExpandedView: View {
+    @ObservedObject private var watcher = BannerRequestWatcher.shared
+
+    static let height: CGFloat = 142
+
+    var body: some View {
+        if let request = watcher.request {
+            VStack(spacing: 20) {
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        glyph(request.kind)
+                            .frame(height: 30, alignment: .leading)
+                            .padding(.bottom, 6)
+                        Text(request.title)
+                            .font(.system(size: 15, weight: .semibold))
+                            .lineLimit(1)
+                        Text(request.subtitle)
+                            .font(.system(size: 13.5))
+                            .foregroundStyle(.white.opacity(0.5))
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                HStack(spacing: 10) {
+                    Button("Decline") { watcher.decline() }
+                        .buttonStyle(IslandCapsuleButtonStyle(role: request.kind == .call ? .destructive : .neutral))
+                    Button("Accept") { watcher.accept() }
+                        .buttonStyle(IslandCapsuleButtonStyle(role: request.kind == .call ? .confirm : .prominent))
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func glyph(_ kind: BannerRequest.Kind) -> some View {
+        switch kind {
+        case .airDrop:
+            AirDropGlyph()
+                .stroke(Color(red: 0.2, green: 0.6, blue: 1),
+                        style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+                .frame(width: 30, height: 30)
+        case .call:
+            Image(systemName: "phone.fill")
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(Color(red: 0.2, green: 0.8, blue: 0.35))
+        }
+    }
+}
+
+/// AirDrop's mark: rings around a centre, open at the bottom. SF Symbols has
+/// no public AirDrop glyph.
+struct AirDropGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let outer = min(rect.width, rect.height) / 2 - 1.5
+        path.addEllipse(in: CGRect(x: center.x - 0.6, y: center.y - 0.6, width: 1.2, height: 1.2))
+        for ring in 1...3 {
+            let radius = outer * (CGFloat(ring) + 0.4) / 3.4
+            let start = Angle.degrees(140).radians
+            path.move(to: CGPoint(x: center.x + radius * cos(start), y: center.y + radius * sin(start)))
+            path.addRelativeArc(center: center, radius: radius,
+                                startAngle: .degrees(140), delta: .degrees(260))
+        }
+        return path
+    }
+}
+
+/// The island's buttons: full-width capsules, grey by default and dark blue
+/// with blue text for the one that goes ahead, as on iPhone.
+struct IslandCapsuleButtonStyle: ButtonStyle {
+    enum Role { case neutral, prominent, confirm, destructive }
+    var role: Role = .neutral
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(foreground)
+            .frame(maxWidth: .infinity)
+            .frame(height: 42)
+            .background(Capsule(style: .continuous).fill(background))
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .contentShape(Capsule())
+    }
+
+    private var foreground: Color {
+        switch role {
+        case .prominent: return Color(red: 0.35, green: 0.65, blue: 1)
+        default: return .white
+        }
+    }
+
+    private var background: Color {
+        switch role {
+        case .neutral: return .white.opacity(0.22)
+        case .prominent: return Color(red: 0.06, green: 0.2, blue: 0.4)
+        case .confirm: return Color(red: 0.2, green: 0.75, blue: 0.33)
+        case .destructive: return Color(red: 0.95, green: 0.25, blue: 0.22)
+        }
     }
 }
 

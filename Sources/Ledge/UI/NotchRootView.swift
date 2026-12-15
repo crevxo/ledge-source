@@ -141,6 +141,8 @@ struct NotchRootView: View {
             NotchSurfaceBackground(shape: notchShape, isOpen: vm.state == .open)
         )
         .clipShape(notchShape)
+        // The island's soft shadow, which lifts it off whatever is below.
+        .shadow(color: .black.opacity(vm.state == .open ? 0.4 : 0), radius: 18, y: 8)
         .overlay {
             // Glow only when open — and always present in the hierarchy with
             // stable identity, faded via opacity. Conditionally INSERTING the

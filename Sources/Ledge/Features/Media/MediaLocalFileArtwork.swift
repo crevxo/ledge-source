@@ -76,13 +76,17 @@ enum MediaLocalFileArtwork {
     /// until the grant exists, and the grant is only offered when the app
     /// touches the folder directly.
     ///
-    /// So the folders are touched once, the first time a track turns up with no
-    /// artwork. That is the moment the access is actually needed, which is the
-    /// only honest moment to ask for it.
-    private static let accessKey = "media.localArtworkFolderAccess"
+    /// So the folders are touched the first time in each launch that a track
+    /// turns up with no artwork. Not once ever: macOS ties the grant to the
+    /// app's signature, and an ad-hoc signed update has a new one, so a grant
+    /// can be lost and the folders must be touched again to be asked again.
+    /// After a real answer, touching them shows no prompt.
+    @MainActor private static var requestedThisLaunch = false
 
+    @MainActor
     private static func requestFolderAccessIfNeeded() async {
-        guard !UserDefaults.standard.bool(forKey: accessKey) else { return }
+        guard !requestedThisLaunch else { return }
+        requestedThisLaunch = true
         await Task.detached(priority: .utility) {
             let fm = FileManager.default
             let home = fm.homeDirectoryForCurrentUser
@@ -95,7 +99,6 @@ enum MediaLocalFileArtwork {
                 )
             }
         }.value
-        UserDefaults.standard.set(true, forKey: accessKey)
         MediaPayloadLog.note("localArtwork: requested folder access")
     }
 
