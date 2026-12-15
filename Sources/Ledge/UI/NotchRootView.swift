@@ -5,8 +5,6 @@ import SwiftUI
 struct NotchRootView: View {
     @EnvironmentObject var vm: NotchViewModel
     @EnvironmentObject var settings: SettingsStore
-    /// Lyrics add a row, so the open size follows the setting.
-    @ObservedObject private var lyrics = LyricsManager.shared
     /// Drives the surface independently from `vm.state`. The panel window has
     /// to expand before SwiftUI receives the open state; tying the shell size
     /// straight to that state is what let the open content pop in at its final

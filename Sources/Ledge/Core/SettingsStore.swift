@@ -54,7 +54,6 @@ final class SettingsStore: ObservableObject {
     @AppStorage("player.volume") var playerVolume = false { willSet { objectWillChange.send() } }
     /// Extra height the volume row needs, added to the player's own height.
     static let volumeRowHeight: CGFloat = 30
-    static let lyricRowHeight: CGFloat = 22
 
     var accentColor: Color { Color(hex: accentHex) }
 

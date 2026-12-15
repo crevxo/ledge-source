@@ -46,8 +46,8 @@ final class NotchViewModel: ObservableObject {
                                                       notch: geometry.notchSize.height))
         }
         // Extras get room of their own rather than squeezing the player.
-        let extraHeight = (settings.playerVolume ? SettingsStore.volumeRowHeight : 0)
-            + (LyricsManager.shared.lyricsEnabled ? SettingsStore.lyricRowHeight : 0)
+        // Lyrics fit beside the cover, which is as tall as three lines.
+        let extraHeight = settings.playerVolume ? SettingsStore.volumeRowHeight : 0
         let extraWidth: CGFloat = settings.playerShuffleRepeat ? 40 : 0
         return CGSize(width: islandWidth + extraWidth,
                       height: max(180, settings.openHeight) + extraHeight)

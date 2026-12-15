@@ -8,8 +8,10 @@ struct HUDSettingsView: View {
 
     var body: some View {
         Toggle("Volume and brightness", isOn: replaceSystemHUDBinding)
+            .resettable(replaceSystemHUDBinding, to: false)
         if settings.replaceSystemHUD {
             Toggle("Also when changed outside Ledge", isOn: $settings.showHUDOnExternalChange)
+                .resettable($settings.showHUDOnExternalChange, to: true)
                 .padding(.leading, 16)
             if !interceptor.axStatus {
                 HStack(spacing: 8) {

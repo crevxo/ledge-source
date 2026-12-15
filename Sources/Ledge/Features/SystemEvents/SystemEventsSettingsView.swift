@@ -9,11 +9,14 @@ struct SystemEventsSettingsView: View {
 
     var body: some View {
         Toggle("Charging and battery", isOn: $settings.batteryLiveActivity)
+            .resettable($settings.batteryLiveActivity, to: true)
         if settings.batteryLiveActivity {
             Toggle("Low battery at 20% and 10%", isOn: $settings.lowBatteryAlerts)
+                .resettable($settings.lowBatteryAlerts, to: true)
                 .padding(.leading, 16)
         }
         Toggle("Bluetooth and AirPods", isOn: $settings.bluetoothLiveActivity)
+            .resettable($settings.bluetoothLiveActivity, to: false)
         if settings.bluetoothLiveActivity, bluetooth.permissionDenied {
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)

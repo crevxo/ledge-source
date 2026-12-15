@@ -7,7 +7,7 @@ struct MediaPlayerCard: View {
     @ObservedObject private var lyrics = LyricsManager.shared
     @ObservedObject private var settings = SettingsStore.shared
 
-    var artworkSize: CGFloat = 50
+    var artworkSize: CGFloat = 58
 
     var body: some View {
         Group {
@@ -48,7 +48,7 @@ struct MediaPlayerCard: View {
                 tint: .white,
                 onSeek: { manager.seek(to: $0) }
             )
-            .padding(.top, 18)
+            .padding(.top, 16)
             transportRow(playback)
                 .padding(.top, 16)
             if settings.playerVolume {

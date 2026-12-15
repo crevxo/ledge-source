@@ -31,6 +31,7 @@ struct MediaSettingsView: View {
         SettingsPage(pane: .media) {
             Section {
                 Toggle("Media player", isOn: $manager.mediaEnabled)
+                    .resettable($manager.mediaEnabled, to: true)
             }
 
             Section {
@@ -42,11 +43,13 @@ struct MediaSettingsView: View {
                         Text(filter.displayName).tag(filter)
                     }
                 }
+                .resettable(isDefault: manager.sourceFilter == .any) { manager.sourceFilter = .any }
                 Picker("Waveform", selection: waveformStyle) {
                     Text("Off").tag(WaveformStyle.off)
                     Text("Animated").tag(WaveformStyle.animated)
                     Text("Live audio").tag(WaveformStyle.live)
                 }
+                .resettable(waveformStyle, to: .live)
                 if realAudioWaveform, manager.showVisualizer {
                     Picker("Listen to", selection: $waveformSource) {
                         Text("Any audio").tag("")
@@ -55,24 +58,31 @@ struct MediaSettingsView: View {
                             Text(app.name).tag(app.bundleID)
                         }
                     }
+                    .resettable($waveformSource, to: "")
                     .padding(.leading, 16)
                     .onChange(of: waveformSource) { _, _ in
                         SystemAudioMeter.shared.sourceDidChange()
                     }
                     Toggle("Live audio in the notch too", isOn: $wingLiveLevels)
+                        .resettable($wingLiveLevels, to: false)
                         .padding(.leading, 16)
                 }
                 Toggle("Shuffle and repeat", isOn: $settings.playerShuffleRepeat)
+                    .resettable($settings.playerShuffleRepeat, to: false)
                 Toggle("Volume and AirPlay", isOn: $settings.playerVolume)
+                    .resettable($settings.playerVolume, to: false)
                 if settings.playerVolume {
                     Picker("Volume controls", selection: $manager.volumeTarget) {
                         Text("Player").tag("player")
                         Text("Mac").tag("system")
                     }
+                    .resettable($manager.volumeTarget, to: "player")
                     .padding(.leading, 16)
                 }
                 Toggle("Synced lyrics", isOn: $lyricsEnabled)
+                    .resettable($lyricsEnabled, to: false)
                 Toggle("Find missing artwork online", isOn: $manager.remoteArtworkEnabled)
+                    .resettable($manager.remoteArtworkEnabled, to: false)
             }
             .disabled(!manager.mediaEnabled)
 

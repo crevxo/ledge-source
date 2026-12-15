@@ -41,12 +41,17 @@ struct GeneralSettingsView: View {
         SettingsPage(pane: .general) {
             Section("Notch") {
                 Toggle("Open on hover", isOn: $settings.openOnHover)
+                    .resettable($settings.openOnHover, to: true)
                 if settings.openOnHover {
                     slider("Hover delay", $settings.hoverDelay)
+                        .resettable($settings.hoverDelay, to: 0.1)
                 }
                 slider("Close delay", $settings.closeDelay)
+                    .resettable($settings.closeDelay, to: 0.1)
                 Toggle("Swipe to open or close", isOn: $settings.openCloseGestures)
+                    .resettable($settings.openCloseGestures, to: true)
                 Toggle("Swipe to change tracks", isOn: $settings.mediaGestures)
+                    .resettable($settings.mediaGestures, to: true)
                 LabeledContent("Shortcut", value: "⌥⌘N")
             }
 
@@ -56,13 +61,18 @@ struct GeneralSettingsView: View {
                     Text("Gradient").tag("gradient")
                     Text("Artwork tint").tag("artwork")
                 }
+                .resettable($settings.backgroundStyle, to: "black")
                 if settings.backgroundStyle == "gradient" {
                     ColorPicker("Gradient top", selection: colorBinding($settings.gradientStartHex), supportsOpacity: false)
+                        .resettable($settings.gradientStartHex, to: "#101018")
                     ColorPicker("Gradient bottom", selection: colorBinding($settings.gradientEndHex), supportsOpacity: false)
+                        .resettable($settings.gradientEndHex, to: "#000000")
                 }
                 Toggle("Border glow", isOn: $settings.showBorderGlow)
+                    .resettable($settings.showBorderGlow, to: false)
                 if settings.showBorderGlow {
                     ColorPicker("Glow color", selection: colorBinding($settings.accentHex), supportsOpacity: false)
+                        .resettable($settings.accentHex, to: "#6474F0")
                         .padding(.leading, 16)
                 }
                 numberSlider("Corner radius", $settings.openCornerRadius, range: 10...40,
@@ -75,9 +85,12 @@ struct GeneralSettingsView: View {
 
             Section("Displays") {
                 Toggle("Show on all displays", isOn: $settings.showOnAllDisplays)
+                    .resettable($settings.showOnAllDisplays, to: true)
                 Toggle("Simulate a notch on external displays", isOn: $settings.fakeNotchOnExternalDisplays)
+                    .resettable($settings.fakeNotchOnExternalDisplays, to: false)
                 if settings.fakeNotchOnExternalDisplays {
                     Toggle("Compact on external displays", isOn: $settings.externalDisplayMinimalMode)
+                        .resettable($settings.externalDisplayMinimalMode, to: true)
                 }
                 numberSlider("Notch height", $settings.notchHeightOffset, range: -6...6,
                              step: 0.5, defaultValue: 0, format: "%+.1f")
@@ -151,16 +164,8 @@ struct GeneralSettingsView: View {
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
                     .frame(width: 40, alignment: .trailing)
-                Button {
-                    value.wrappedValue = defaultValue
-                } label: {
-                    Image(systemName: "arrow.counterclockwise")
-                        .font(.system(size: 10, weight: .semibold))
-                }
-                .help("Reset to \(String(format: format, defaultValue))")
-                .controlSize(.small)
-                .opacity(isDefault ? 0 : 1)
-                .disabled(isDefault)
+                ResetToDefaultButton(isDefault: isDefault) { value.wrappedValue = defaultValue }
+                    .help("Reset to \(String(format: format, defaultValue))")
             }
         }
     }
@@ -185,6 +190,7 @@ struct ActivitiesSettingsView: View {
         SettingsPage(pane: .activities) {
             Section {
                 Toggle("Live activities", isOn: $settings.liveActivitiesEnabled)
+                    .resettable($settings.liveActivitiesEnabled, to: true)
             }
 
             Section("Alert style") {
@@ -196,21 +202,28 @@ struct ActivitiesSettingsView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
+                .resettable(isDefault: settings.alertStyle == .pill) { settings.alertStyle = .pill }
             }
             .disabled(!settings.liveActivitiesEnabled)
 
             Section("Activities shown") {
                 Toggle("Music in the notch", isOn: $settings.wrapAroundNotch)
+                    .resettable($settings.wrapAroundNotch, to: true)
                 Toggle("Song changes", isOn: $settings.mediaLiveActivity)
+                    .resettable($settings.mediaLiveActivity, to: true)
                 Toggle("Microphone and camera", isOn: $settings.captureActivity)
+                    .resettable($settings.captureActivity, to: true)
                 Toggle("Downloads and AirDrop", isOn: $settings.transferActivity)
+                    .resettable($settings.transferActivity, to: true)
                 Toggle("AirDrop requests and calls", isOn: $settings.requestActivity)
+                    .resettable($settings.requestActivity, to: true)
             }
             .disabled(!settings.liveActivitiesEnabled)
 
             Section("Alerts") {
                 SystemEventsSettingsView()
                 Toggle("Caps Lock", isOn: $settings.capsLockAlerts)
+                    .resettable($settings.capsLockAlerts, to: true)
                 HUDSettingsView()
             }
             .disabled(!settings.liveActivitiesEnabled)

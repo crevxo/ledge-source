@@ -145,3 +145,55 @@ private struct TabPressStyle: ButtonStyle {
             .animation(.spring(response: 0.2, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
+
+// MARK: - Reset to default
+
+/// The small arrow at the end of a settings row that puts it back to its
+/// default. Invisible, but still taking its space, while the row is at its
+/// default, so rows don't shift as it comes and goes.
+struct ResetToDefaultButton: View {
+    let isDefault: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.counterclockwise")
+                .font(.system(size: 10, weight: .semibold))
+        }
+        .help("Reset to default")
+        .controlSize(.small)
+        .opacity(isDefault ? 0 : 1)
+        .disabled(isDefault)
+        .accessibilityHidden(isDefault)
+    }
+}
+
+extension View {
+    /// Adds a reset-to-default arrow at the end of the row, and a "Reset to
+    /// Default" item to its right-click menu.
+    func resettable(isDefault: Bool, reset: @escaping () -> Void) -> some View {
+        HStack(spacing: 10) {
+            self
+            ResetToDefaultButton(isDefault: isDefault, action: reset)
+        }
+        .contextMenu {
+            Button("Reset to Default", action: reset).disabled(isDefault)
+        }
+    }
+
+    func resettable<Value: Equatable>(_ value: Binding<Value>, to defaultValue: Value) -> some View {
+        resettable(isDefault: value.wrappedValue == defaultValue) {
+            value.wrappedValue = defaultValue
+        }
+    }
+}
+
+extension View {
+    /// For sliders: a value within a hair of its default counts as default,
+    /// since dragging back rarely lands exactly on it.
+    func resettable(_ value: Binding<Double>, to defaultValue: Double, tolerance: Double = 0.005) -> some View {
+        resettable(isDefault: abs(value.wrappedValue - defaultValue) <= tolerance) {
+            value.wrappedValue = defaultValue
+        }
+    }
+}
