@@ -83,10 +83,11 @@ enum NotchPreviewRenderer {
             }, to: folder.appendingPathComponent("ledge-open.png"))
 
             let wings = CGSize(width: notchSize.width + 2 * 44, height: notchSize.height)
-            let closedScene = CGSize(width: 480, height: 90)
+            // Close in on the notch: the site shows it as wide as the open shot.
+            let closedScene = CGSize(width: 320, height: 52)
             write(siteScene(wallpaper, size: closedScene, focusY: 0.08) {
                 closedNotch(size: wings)
-            }, to: folder.appendingPathComponent("ledge-closed.png"))
+            }, to: folder.appendingPathComponent("ledge-closed.png"), scale: 4)
 
             let tint = NSColor(MusicManager.shared.artworkTint).usingColorSpace(.sRGB)
             let geometry = """
@@ -214,9 +215,9 @@ enum NotchPreviewRenderer {
         .frame(width: notchSize.width + 2 * 44 + 120, height: notchSize.height + 30)
     }
 
-    private static func write<V: View>(_ view: V, to url: URL) {
+    private static func write<V: View>(_ view: V, to url: URL, scale: CGFloat = 2) {
         let renderer = ImageRenderer(content: view)
-        renderer.scale = 2
+        renderer.scale = scale
         guard let image = renderer.nsImage,
               let tiff = image.tiffRepresentation,
               let rep = NSBitmapImageRep(data: tiff),

@@ -450,6 +450,52 @@ final class SystemAudioMeter: ObservableObject {
         Task { @MainActor [weak self] in
             guard let self, self.isCurrentCapture(generation) else { return }
             self.levels = reduced
+            self.recordIfAsked(reduced)
+        }
+    }
+
+    /// One bar's level from the analyser's bands. A 3- or 4-bar widget must
+    /// still span the whole spectrum, so each bar covers a slice of the bands
+    /// and leans on the loudest one rather than the average.
+    nonisolated static func barLevel(bands: [Float], index: Int, barCount: Int) -> Float {
+        guard !bands.isEmpty, barCount > 0 else { return 0.04 }
+        let lower = index * bands.count / barCount
+        let upper = max(lower + 1, (index + 1) * bands.count / barCount)
+        let slice = bands[lower..<min(upper, bands.count)]
+        guard !slice.isEmpty else { return 0.04 }
+        let peak = slice.max() ?? 0
+        let mean = slice.reduce(0, +) / Float(slice.count)
+        return mean * 0.3 + peak * 0.7
+    }
+
+    // MARK: Recording for the website
+
+    /// `defaults write com.santiago.ledge debug.recordLevels <path.json>` saves
+    /// about 8 s of the six closed-notch bars, as the app draws them, at 30 fps.
+    /// The website replays that recording over its closed-notch render.
+    private var recording: [(time: TimeInterval, bars: [Float])] = []
+
+    private func recordIfAsked(_ bands: [Float]) {
+        guard let path = UserDefaults.standard.string(forKey: "debug.recordLevels") else { return }
+        let bars = (0..<IslandWaveform.bars).map {
+            Self.barLevel(bands: bands, index: $0, barCount: IslandWaveform.bars)
+        }
+        let now = Date().timeIntervalSinceReferenceDate
+        // Skip silence before the music starts.
+        if recording.isEmpty, (bars.max() ?? 0) < 0.3 { return }
+        recording.append((now, bars))
+        guard let start = recording.first?.time, now - start >= 8 else { return }
+        var frames: [[Float]] = []
+        var index = 0
+        for frame in 0..<240 {
+            let t = start + Double(frame) / 30
+            while index + 1 < recording.count, recording[index + 1].time <= t { index += 1 }
+            frames.append(recording[index].bars.map { ($0 * 100).rounded() / 100 })
+        }
+        recording = []
+        UserDefaults.standard.removeObject(forKey: "debug.recordLevels")
+        if let data = try? JSONSerialization.data(withJSONObject: frames) {
+            try? data.write(to: URL(fileURLWithPath: path))
         }
     }
 
@@ -687,15 +733,7 @@ struct RealAudioWaveform: View {
     /// peaks against each other, which is what makes a four-bar meter sit
     /// almost still while the twelve-band one underneath it is moving.
     private func bandAverage(for index: Int) -> Float {
-        let bands = meter.levels
-        guard !bands.isEmpty, barCount > 0 else { return 0.04 }
-        let lower = index * bands.count / barCount
-        let upper = max(lower + 1, (index + 1) * bands.count / barCount)
-        let slice = bands[lower..<min(upper, bands.count)]
-        guard !slice.isEmpty else { return 0.04 }
-        let peak = slice.max() ?? 0
-        let mean = slice.reduce(0, +) / Float(slice.count)
-        return mean * 0.3 + peak * 0.7
+        SystemAudioMeter.barLevel(bands: meter.levels, index: index, barCount: barCount)
     }
 
     private func height(for index: Int, at date: Date) -> CGFloat {
