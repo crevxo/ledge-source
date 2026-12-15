@@ -38,7 +38,7 @@ final class NotchViewModel: ObservableObject {
                           height: IslandLayout.height(content: 50, notch: geometry.notchSize.height))
         case .transfers:
             return CGSize(width: islandWidth,
-                          height: IslandLayout.height(content: TransferExpandedView.cardHeight,
+                          height: IslandLayout.height(content: TransferExpandedView.currentHeight,
                                                       notch: geometry.notchSize.height))
         case .request:
             return CGSize(width: islandWidth,

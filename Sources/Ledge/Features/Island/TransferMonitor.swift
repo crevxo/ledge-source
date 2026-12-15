@@ -28,6 +28,9 @@ final class TransferMonitor: ObservableObject {
     static let shared = TransferMonitor()
 
     @Published private(set) var transfers: [FileTransfer] = []
+
+    /// Sample transfers for the offscreen preview renderer.
+    func showPreview(_ sample: [FileTransfer]) { transfers = sample }
     /// A transfer that ran to completion, for the "done" alert.
     let completions = PassthroughSubject<FileTransfer, Never>()
 

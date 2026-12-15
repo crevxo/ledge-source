@@ -36,6 +36,26 @@ enum NotchPreviewRenderer {
                          size: CGSize(width: width, height: IslandLayout.height(content: RequestExpandedView.height, notch: notchSize.height))),
                   to: folder.appendingPathComponent("call.png"))
 
+            let token = NSObject()
+            let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+            for (file, name) in [(downloads.appendingPathComponent("Portfolio Final.pdf") as URL?, "download.png"),
+                                 (nil, "download-nofile.png")] {
+                TransferMonitor.shared.showPreview([FileTransfer(
+                    id: ObjectIdentifier(token), kind: .download, name: "Portfolio Final.pdf",
+                    fileURL: file, fractionCompleted: 0.62, completedBytes: 31_000_000,
+                    totalBytes: 50_000_000, secondsRemaining: 14)])
+                write(island(TransferExpandedView(),
+                             size: CGSize(width: width, height: IslandLayout.height(content: TransferExpandedView.currentHeight, notch: notchSize.height))),
+                      to: folder.appendingPathComponent(name))
+            }
+            withExtendedLifetime(token) {}
+
+            write(island(CaptureExpandedView(session: CaptureSession(
+                bundleID: "us.zoom.xos", appName: "zoom.us", usesMicrophone: true, usesCamera: true,
+                since: Date().addingTimeInterval(-754))),
+                         size: CGSize(width: width, height: IslandLayout.height(content: 50, notch: notchSize.height))),
+                  to: folder.appendingPathComponent("capture.png"))
+
             write(closedWings(), to: folder.appendingPathComponent("closed.png"))
             NSApp.terminate(nil)
         }

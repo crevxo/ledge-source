@@ -446,6 +446,12 @@ struct TransferExpandedView: View {
     /// The card's height below the cutout.
     static let cardHeight: CGFloat = 160
 
+    /// Without a file to reveal there is no button, so the card is shorter
+    /// instead of leaving the button's space empty.
+    @MainActor static var currentHeight: CGFloat {
+        TransferMonitor.shared.transfers.first?.fileURL == nil ? cardHeight - 58 : cardHeight
+    }
+
     private func card(_ transfer: FileTransfer, others: Int) -> some View {
         VStack(spacing: 16) {
             HStack(alignment: .top, spacing: 12) {
