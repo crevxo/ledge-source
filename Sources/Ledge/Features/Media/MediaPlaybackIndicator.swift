@@ -50,6 +50,13 @@ enum IslandWaveform {
 /// Draws waveform bars on the pixel grid. Laid out by SwiftUI, thin bars
 /// land on fractional positions and antialias to different widths, which
 /// reads as bars of varying thickness.
+/// Bar levels (0...1) to draw instead of the live ones, for still renders
+/// that should look mid-song. Nil in the running app.
+@MainActor
+enum WaveformFreeze {
+    static var levels: [CGFloat]?
+}
+
 struct WaveformBars: View {
     let heights: [CGFloat]
     let maxHeight: CGFloat
@@ -59,6 +66,9 @@ struct WaveformBars: View {
     @Environment(\.displayScale) private var scale
 
     var body: some View {
+        let heights = WaveformFreeze.levels.map { levels in
+            self.heights.indices.map { levels[$0 % levels.count] * maxHeight }
+        } ?? self.heights
         let count = CGFloat(heights.count)
         let width = count * barWidth + max(0, count - 1) * spacing
         Canvas { context, size in

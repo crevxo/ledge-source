@@ -57,6 +57,114 @@ enum NotchPreviewRenderer {
         }
     }
 
+    // MARK: Website
+
+    /// `Ledge --render-site <folder>`: the open player and the closed notch on
+    /// the Sonoma wallpaper, waveform caught mid-song, for the website. The
+    /// closed notch is drawn without its bars; the site animates those.
+    static func renderSite(to folder: URL) {
+        Task { @MainActor in
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let cover = await sampleCover()
+            MusicManager.shared.showPreview(MediaPlaybackState(
+                title: "At Your Best (You Are Love)", artist: "Frank Ocean", album: "Endless",
+                artworkImage: cover, bundleIdentifier: "com.spotify.client", appName: "Spotify",
+                isPlaying: true, duration: 299, elapsed: 121, timestamp: Date(), playbackRate: 1
+            ))
+            // Lyrics stay off here: a public page shouldn't carry a song's words.
+            let lyrics = LyricsManager.shared
+            let lyricsWere = lyrics.lyricsEnabled
+            lyrics.lyricsEnabled = false
+            WaveformFreeze.levels = [0.55, 0.9, 0.7, 1.0, 0.6, 0.8]
+
+            let wallpaper = NSImage(contentsOfFile: "/System/Library/Desktop Pictures/Sonoma.heic")
+            let settings = SettingsStore.shared
+            let island = CGSize(width: 380, height: max(180, settings.openHeight))
+            let openScene = CGSize(width: 720, height: 300)
+            write(siteScene(wallpaper, size: openScene, focusY: 0.08) {
+                openIsland(MediaPlayerCard(), size: island)
+            }, to: folder.appendingPathComponent("ledge-open.png"))
+
+            let wings = CGSize(width: notchSize.width + 2 * 44, height: notchSize.height)
+            let closedScene = CGSize(width: 480, height: 90)
+            write(siteScene(wallpaper, size: closedScene, focusY: 0.08) {
+                closedNotch(size: wings)
+            }, to: folder.appendingPathComponent("ledge-closed.png"))
+
+            let tint = NSColor(MusicManager.shared.artworkTint).usingColorSpace(.sRGB)
+            let geometry = """
+            {"scene": [\(closedScene.width), \(closedScene.height)],
+             "wings": [\(wings.width), \(wings.height)],
+             "barsRightInset": 12, "barWidth": \(IslandWaveform.barWidth),
+             "barSpacing": \(IslandWaveform.spacing), "bars": \(IslandWaveform.bars), "barMaxHeight": 13,
+             "tint": [\(tint?.redComponent ?? 1), \(tint?.greenComponent ?? 1), \(tint?.blueComponent ?? 1), \(tint?.alphaComponent ?? 1)]}
+            """
+            try? geometry.write(to: folder.appendingPathComponent("ledge-closed.json"), atomically: true, encoding: .utf8)
+
+            lyrics.lyricsEnabled = lyricsWere
+            WaveformFreeze.levels = nil
+            NSApp.terminate(nil)
+        }
+    }
+
+    /// The wallpaper filling `size`, with the island hanging from its top edge.
+    private static func siteScene<Content: View>(_ wallpaper: NSImage?, size: CGSize, focusY: CGFloat,
+                                                 @ViewBuilder content: () -> Content) -> some View {
+        ZStack(alignment: .top) {
+            if let wallpaper {
+                Image(nsImage: wallpaper)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: size.width, height: size.height, alignment: .top)
+                    .offset(y: -size.height * focusY)
+                    .clipped()
+            } else {
+                Color(white: 0.3)
+            }
+            content()
+        }
+        .frame(width: size.width, height: size.height)
+        .clipped()
+        .environment(\.colorScheme, .dark)
+    }
+
+    private static func openIsland<Content: View>(_ content: Content, size: CGSize) -> some View {
+        let radius = SettingsStore.shared.openCornerRadius
+        return ZStack(alignment: .topTrailing) {
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.top, notchSize.height + IslandLayout.topGap)
+                .padding(.horizontal, IslandLayout.sideInset)
+                .padding(.bottom, IslandLayout.bottomInset)
+            Image(systemName: "gearshape")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.white.opacity(0.55))
+                .frame(width: 24, height: notchSize.height)
+                .padding(.trailing, IslandLayout.sideInset - 4)
+        }
+        .foregroundStyle(.white)
+        .frame(width: size.width, height: size.height)
+        .background(NotchShape(topCornerRadius: 12, bottomCornerRadius: radius).fill(.black))
+        .clipShape(NotchShape(topCornerRadius: 12, bottomCornerRadius: radius))
+        .shadow(color: .black.opacity(0.4), radius: 18, y: 8)
+    }
+
+    /// The closed notch with the cover on the left and room on the right for
+    /// the bars the site draws.
+    private static func closedNotch(size: CGSize) -> some View {
+        HStack(spacing: 0) {
+            if let cover = MusicManager.shared.playback?.artworkImage {
+                Image(nsImage: cover).resizable().aspectRatio(contentMode: .fill)
+                    .frame(width: 22, height: 22)
+                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 12)
+        .frame(width: size.width, height: size.height)
+        .background(NotchShape(topCornerRadius: 6, bottomCornerRadius: 13).fill(.black))
+    }
+
     /// The open island as it hangs from the notch, on a desktop-coloured
     /// backdrop so its shape and shadow read.
     private static func island<Content: View>(_ content: Content, size: CGSize) -> some View {

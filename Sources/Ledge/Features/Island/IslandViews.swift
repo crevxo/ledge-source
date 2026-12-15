@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 // MARK: - Wings
 
@@ -481,6 +482,75 @@ struct RequestExpandedView: View {
     var body: some View {
         if let request = watcher.request {
             VStack(spacing: 14) {
+                if request.kind == .airDrop {
+                    airDropHeader(request)
+                } else {
+                    centredHeader(request)
+                }
+                HStack(spacing: 10) {
+                    Button("Decline") { watcher.decline() }
+                        .buttonStyle(IslandCapsuleButtonStyle(role: request.kind == .call ? .destructive : .neutral))
+                    Button("Accept") { watcher.accept() }
+                        .buttonStyle(IslandCapsuleButtonStyle(role: request.kind == .call ? .confirm : .prominent))
+                }
+            }
+        }
+    }
+
+    /// AirDrop as Apple lays it out: who and what on the left, the file's
+    /// icon on the right. The file isn't on this Mac until it's accepted, so
+    /// its type icon stands in for a preview.
+    private func airDropHeader(_ request: BannerRequest) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                glyph(.airDrop)
+                    .frame(height: 28, alignment: .leading)
+                    .padding(.bottom, 4)
+                Text(request.title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .lineLimit(1)
+                if !request.file.isEmpty {
+                    Text(request.file)
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Text(request.subtitle)
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Image(nsImage: Self.icon(forOffer: request.file))
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 58, height: 58)
+        }
+    }
+
+    /// The type icon for what's offered: the file's own type when it has an
+    /// extension, a photo or video icon for "a photo" / "a video", otherwise
+    /// a plain document.
+    static func icon(forOffer file: String) -> NSImage {
+        let ext = (file as NSString).pathExtension
+        let lower = file.lowercased()
+        let type: UTType
+        if !ext.isEmpty, let byExt = UTType(filenameExtension: ext) {
+            type = byExt
+        } else if lower.contains("photo") || lower.contains("image") {
+            type = .image
+        } else if lower.contains("video") {
+            type = .movie
+        } else if lower.contains("item") {
+            type = .folder
+        } else {
+            type = .data
+        }
+        return NSWorkspace.shared.icon(for: type)
+    }
+
+    private func centredHeader(_ request: BannerRequest) -> some View {
                 VStack(spacing: 2) {
                     glyph(request.kind)
                         .frame(height: 28)
@@ -502,14 +572,6 @@ struct RequestExpandedView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .multilineTextAlignment(.center)
-                HStack(spacing: 10) {
-                    Button("Decline") { watcher.decline() }
-                        .buttonStyle(IslandCapsuleButtonStyle(role: request.kind == .call ? .destructive : .neutral))
-                    Button("Accept") { watcher.accept() }
-                        .buttonStyle(IslandCapsuleButtonStyle(role: request.kind == .call ? .confirm : .prominent))
-                }
-            }
-        }
     }
 
     @ViewBuilder

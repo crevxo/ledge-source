@@ -19,6 +19,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if let index = CommandLine.arguments.firstIndex(of: "--render-site"),
+           CommandLine.arguments.indices.contains(index + 1) {
+            NotchPreviewRenderer.renderSite(to: URL(fileURLWithPath: CommandLine.arguments[index + 1]))
+            return
+        }
         if let index = CommandLine.arguments.firstIndex(of: "--render-preview"),
            CommandLine.arguments.indices.contains(index + 1) {
             NotchPreviewRenderer.render(to: URL(fileURLWithPath: CommandLine.arguments[index + 1]))
