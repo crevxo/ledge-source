@@ -76,7 +76,7 @@ struct MediaPlayerCard: View {
                     height: 17
                 )
                 // Lyrics are an add-on: their own line, below artist and album.
-                if lyrics.lyricsEnabled {
+                if lyrics.lyricsEnabled && !LyricsManager.hiddenForRender {
                     LyricLine(playback: playback, fallback: " ")
                         .padding(.top, 3)
                 }

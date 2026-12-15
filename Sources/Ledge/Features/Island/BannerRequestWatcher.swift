@@ -90,22 +90,24 @@ final class BannerRequestWatcher: ObservableObject {
     }
 
     private func clear() {
-        restoreHiddenWindow()
         element = nil
         acceptAction = nil
         declineAction = nil
         if request != nil { request = nil }
+        restoreHiddenWindow()
     }
 
     // MARK: Reading Notification Center
 
     private var sampleUntil = Date.distantPast
+    private var ignoredRequestID: String?
 
     private func scan() {
         if Date() < sampleUntil { return }
         guard AXIsProcessTrusted(),
               let app = NSRunningApplication.runningApplications(
                 withBundleIdentifier: "com.apple.notificationcenterui").first else {
+            ignoredRequestID = nil
             clear()
             return
         }
@@ -119,7 +121,19 @@ final class BannerRequestWatcher: ObservableObject {
                 break
             }
         }
-        guard let (banner, accept, decline, texts) = found,
+        guard let (banner, accept, decline, texts) = found else {
+            ignoredRequestID = nil
+            clear()
+            return
+        }
+        // Give every banner back to Notification Center after 30 seconds.
+        if let hiddenSince, Date().timeIntervalSince(hiddenSince) > 30 {
+            ignoredRequestID = request?.id
+            clear()
+            return
+        }
+        let id = texts.joined(separator: "|")
+        guard id != ignoredRequestID,
               let kind = Self.kind(of: texts),
               let bannerWindow,
               // Never both at once: Ledge only takes over once Apple's own
@@ -142,7 +156,7 @@ final class BannerRequestWatcher: ObservableObject {
             title = texts.first ?? "Incoming call"
             subtitle = texts.dropFirst().first ?? ""
         }
-        let next = BannerRequest(id: texts.joined(separator: "|"), kind: kind,
+        let next = BannerRequest(id: id, kind: kind,
                                  title: title, subtitle: subtitle, file: file)
         element = banner
         acceptAction = accept
@@ -155,6 +169,7 @@ final class BannerRequestWatcher: ObservableObject {
     /// goes back the moment the request ends, and when Ledge quits.
     private var hiddenWindow: AXUIElement?
     private var hiddenWindowOrigin = CGPoint.zero
+    private var hiddenSince: Date?
 
     func restoreHiddenWindow() {
         guard let window = hiddenWindow else { return }
@@ -163,6 +178,7 @@ final class BannerRequestWatcher: ObservableObject {
             AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, value)
         }
         hiddenWindow = nil
+        hiddenSince = nil
     }
 
     private func restoreIfLeftHidden() {
@@ -215,6 +231,7 @@ final class BannerRequestWatcher: ObservableObject {
         AXValueGetValue(moved as! AXValue, .cgPoint, &point)
         guard point.y <= Self.hiddenY + 1 else { return false }
         hiddenWindow = window
+        hiddenSince = Date()
         return true
     }
 
@@ -267,8 +284,11 @@ final class BannerRequestWatcher: ObservableObject {
     nonisolated static func kind(of texts: [String]) -> BannerRequest.Kind? {
         let joined = texts.joined(separator: " ").lowercased()
         if joined.contains("airdrop") { return .airDrop }
-        let callWords = ["facetime", "call", "audio", "video", "phone", "iphone"]
-        if callWords.contains(where: { joined.contains($0) }) { return .call }
+        let invitationWords = ["invitation", "invited", "invite", "event"]
+        if invitationWords.contains(where: { joined.contains($0) }) { return nil }
+        let callPhrases = ["facetime", "is calling", "incoming call", "call from",
+                           "audio call", "video call", "phone call", "iphone"]
+        if callPhrases.contains(where: { joined.contains($0) }) { return .call }
         return nil
     }
 

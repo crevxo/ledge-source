@@ -71,10 +71,7 @@ enum NotchPreviewRenderer {
                 artworkImage: cover, bundleIdentifier: "com.spotify.client", appName: "Spotify",
                 isPlaying: true, duration: 299, elapsed: 121, timestamp: Date(), playbackRate: 1
             ))
-            // Lyrics stay off here: a public page shouldn't carry a song's words.
-            let lyrics = LyricsManager.shared
-            let lyricsWere = lyrics.lyricsEnabled
-            lyrics.lyricsEnabled = false
+            LyricsManager.hiddenForRender = true
             WaveformFreeze.levels = [0.55, 0.9, 0.7, 1.0, 0.6, 0.8]
 
             let wallpaper = NSImage(contentsOfFile: "/System/Library/Desktop Pictures/Sonoma.heic")
@@ -101,7 +98,6 @@ enum NotchPreviewRenderer {
             """
             try? geometry.write(to: folder.appendingPathComponent("ledge-closed.json"), atomically: true, encoding: .utf8)
 
-            lyrics.lyricsEnabled = lyricsWere
             WaveformFreeze.levels = nil
             NSApp.terminate(nil)
         }

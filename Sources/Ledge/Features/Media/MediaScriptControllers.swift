@@ -345,8 +345,8 @@ final class MediaScriptPlayerController {
         tell("previous track", onFailure: onFailure)
     }
 
-    func seek(to seconds: TimeInterval) {
-        tell("set player position to \(Int(seconds))")
+    func seek(to seconds: TimeInterval, in app: PlayerApp? = nil) {
+        tell("set player position to \(Int(seconds))", in: app)
     }
 
     func setShuffle(_ on: Bool, in app: PlayerApp? = nil) {

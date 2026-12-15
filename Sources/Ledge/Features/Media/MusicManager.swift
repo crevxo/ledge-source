@@ -910,8 +910,8 @@ final class MusicManager: ObservableObject {
         // The estimate is cheap; only near the end is the real position asked.
         guard state.duration - state.extrapolatedElapsed(at: Date()) < 3,
               let position = await scriptController.playerPosition(bundleID: state.bundleIdentifier),
-              state.duration - position < 0.9 else { return }
-        scriptController.seek(to: 0)
+              state.duration - position < 1.8 else { return }
+        scriptController.seek(to: 0, in: .spotify)
         try? await Task.sleep(for: .seconds(2))
     }
 

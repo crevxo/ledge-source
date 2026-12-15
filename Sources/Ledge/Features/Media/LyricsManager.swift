@@ -12,6 +12,9 @@ struct TimedLyricLine: Identifiable, Sendable {
 final class LyricsManager: ObservableObject {
     static let shared = LyricsManager()
 
+    /// Set only by the website renderer, so a still never shows a song's words.
+    static var hiddenForRender = false
+
     @Published private(set) var lines: [TimedLyricLine] = []
     @Published private(set) var plainLyrics = ""
     @Published private(set) var status = "Lyrics have not been loaded."
