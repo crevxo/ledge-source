@@ -21,9 +21,9 @@ struct MediaPlayerCard: View {
         }
         // Sits straight on the notch's black, with no panel of its own.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { manager.refreshSystemVolume() }
-        .task(id: "\(manager.playback?.trackIdentity ?? "none")|\(lyrics.lyricsEnabled)") {
-            await lyrics.load(for: manager.playback)
+        .onAppear {
+            manager.refreshSystemVolume()
+            lyrics.schedule(for: manager.playback)
         }
         // Spotify announces neither repeat nor shuffle changes, so while the
         // player is open it is asked every couple of seconds.
@@ -46,8 +46,12 @@ struct MediaPlayerCard: View {
             MediaSeekBar(
                 playback: playback,
                 tint: .white,
-                onSeek: { manager.seek(to: $0) }
+                onSeek: { seconds in
+                    guard playback.matchesSourceAndTrack(manager.playback) else { return }
+                    manager.seek(to: seconds)
+                }
             )
+            .id([playback.bundleIdentifier ?? "", playback.trackIdentity])
             .padding(.top, 14)
             transportRow(playback)
                 .padding(.top, 14)
@@ -448,13 +452,14 @@ struct MediaSeekBar: View {
     let tint: Color
     let onSeek: (TimeInterval) -> Void
 
-    @State private var isScrubbing = false
-    @State private var scrubFraction: Double = 0
+    @GestureState private var scrub: Double?
     @State private var hovering = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: playback.isPlaying ? 0.5 : 3600)) { timeline in
-            let duration = playback.duration
+            let duration = playback.duration.isFinite ? playback.duration : 0
+            let isScrubbing = scrub != nil
+            let scrubFraction = scrub ?? 0
             let elapsed = playback.extrapolatedElapsed(at: timeline.date)
             let fraction: Double = {
                 guard duration > 0 else { return 0 }
@@ -481,15 +486,13 @@ struct MediaSeekBar: View {
                     .contentShape(Rectangle())
                     .gesture(
                         DragGesture(minimumDistance: 0)
-                            .onChanged { value in
-                                guard duration > 0 else { return }
-                                isScrubbing = true
-                                scrubFraction = min(max(value.location.x / geo.size.width, 0), 1)
+                            .updating($scrub) { value, fraction, _ in
+                                guard duration > 0, geo.size.width > 0 else { return }
+                                fraction = min(max(value.location.x / geo.size.width, 0), 1)
                             }
-                            .onEnded { _ in
-                                guard duration > 0 else { return }
-                                onSeek(scrubFraction * duration)
-                                isScrubbing = false
+                            .onEnded { value in
+                                guard duration > 0, geo.size.width > 0 else { return }
+                                onSeek(min(max(value.location.x / geo.size.width, 0), 1) * duration)
                             }
                     )
                 }

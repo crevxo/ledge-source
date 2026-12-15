@@ -268,11 +268,15 @@ extension MediaPlaybackState {
         if let name = payload.applicationName { merged.appName = name }
         if payload.isPlaying != nil || payload.playbackRate != nil {
             merged.isPlaying = Self.resolvedIsPlaying(
-                flag: payload.isPlaying ?? merged.isPlaying,
-                rate: payload.playbackRate ?? merged.playbackRate
+                flag: payload.isPlaying,
+                rate: payload.playbackRate
             )
         }
-        if let rate = payload.playbackRate { merged.playbackRate = rate }
+        if let rate = payload.playbackRate {
+            merged.playbackRate = rate
+        } else if let playing = payload.isPlaying, playing != isPlaying {
+            merged.playbackRate = playing ? 1 : 0
+        }
         if let micros = payload.durationMicros {
             merged.duration = micros / 1_000_000
         } else if switchedTrack {
@@ -283,7 +287,15 @@ extension MediaPlaybackState {
         } else if switchedTrack {
             merged.elapsed = 0
         }
-        if payload.elapsedTimeMicros != nil || switchedTrack {
+        if payload.elapsedTimeMicros == nil, !switchedTrack,
+           merged.isPlaying != isPlaying || merged.playbackRate != playbackRate {
+            // Anchor the old clock at the transition. Otherwise a pause rewinds
+            // to the last position sample and a resume counts time spent paused.
+            let transition = payload.timestampEpochMicros
+                .map { Date(timeIntervalSince1970: $0 / 1_000_000) } ?? Date()
+            merged.timestamp = max(timestamp, transition)
+            merged.elapsed = extrapolatedElapsed(at: merged.timestamp)
+        } else if payload.elapsedTimeMicros != nil || switchedTrack {
             // A fresh position is valid now. Metadata-only diffs must retain
             // the old timestamp or they rewind client-side extrapolation.
             merged.timestamp = payload.timestampEpochMicros

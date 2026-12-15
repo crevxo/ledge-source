@@ -168,7 +168,8 @@ final class MusicManager: ObservableObject {
     @Published private(set) var isStalled = false
     private var iconCacheBundleID: String?
     private var pendingVolumeWrite: DispatchWorkItem?
-    private var playerVolumeTarget: Double?
+    private var playerVolumeTarget: (bundleID: String, value: Double)?
+    private var volumeReadID = UUID()
     private var playerVolumeWriter: Task<Void, Never>?
     private var playerVolumeBundleID: String?
     private var volumeObserver: AnyCancellable?
@@ -212,13 +213,11 @@ final class MusicManager: ObservableObject {
     func stop() {
         fallbackProbeTask?.cancel()
         pendingPlaybackClearTask?.cancel()
+        pendingPlaybackClearTask = nil
         cancelQueuedTrack()
         artworkBackfillTask?.cancel()
         artworkBackfillTask = nil
         artworkBackfillIdentity = nil
-        isStalled = false
-        stallVerifyTask?.cancel()
-        stallVerifyTask = nil
         transport.stop()
         scriptController.stop()
         usingScriptFallback = false
@@ -377,10 +376,11 @@ final class MusicManager: ObservableObject {
         // updates. Retain the verified state for a short grace period and cancel
         // the clear as soon as the next real payload arrives.
         if state == nil, playback != nil {
-            pendingPlaybackClearTask?.cancel()
+            guard pendingPlaybackClearTask == nil else { return }
             pendingPlaybackClearTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(2))
                 guard let self, !Task.isCancelled else { return }
+                self.pendingPlaybackClearTask = nil
                 let previous = self.playback
                 self.playback = nil
                 self.updateDerived(previous: previous, current: nil)
@@ -416,6 +416,10 @@ final class MusicManager: ObservableObject {
         playback = state
 
         updateStall(previous: previous, current: state)
+        if !isStalled || state?.matchesSourceAndTrack(previous) != true {
+            stallVerifyTask?.cancel()
+            stallVerifyTask = nil
+        }
         if isStalled { verifyStall() }
         updateDerived(previous: previous, current: state)
         backfillArtworkIfNeeded(state)
@@ -497,16 +501,18 @@ final class MusicManager: ObservableObject {
     /// the stall cleared. A real buffering pause reads the same position and
     /// stays stalled until it recovers.
     private func verifyStall() {
-        guard stallVerifyTask == nil, let identity = playback?.trackIdentity else { return }
+        guard stallVerifyTask == nil, let original = playback else { return }
         stallVerifyTask = Task { @MainActor [weak self] in
-            defer { self?.stallVerifyTask = nil }
+            defer { if !Task.isCancelled { self?.stallVerifyTask = nil } }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1.5))
                 guard let self, !Task.isCancelled, self.isStalled,
-                      let current = self.playback, current.trackIdentity == identity,
+                      let current = self.playback, original.matchesSourceAndTrack(current),
                       let position = await self.scriptController.playerPosition(bundleID: current.bundleIdentifier)
                 else { return }
-                guard self.isStalled, self.playback?.trackIdentity == identity else { return }
+                guard !Task.isCancelled, self.isStalled, current.matchesSourceAndTrack(self.playback),
+                      self.playback?.isPlaying == true else { return }
+                guard self.playback?.timestamp == current.timestamp else { continue }
                 if position > current.elapsed + 0.5 {
                     MediaPayloadLog.note("stall: cleared, player at \(position)s, payload said \(current.elapsed)s")
                     self.isStalled = false
@@ -534,7 +540,7 @@ final class MusicManager: ObservableObject {
         }
         guard let previous,
               previous.isPlaying,
-              previous.trackIdentity == current.trackIdentity else {
+              previous.matchesSourceAndTrack(current) else {
             isStalled = false
             return
         }
@@ -632,7 +638,19 @@ final class MusicManager: ObservableObject {
     }
 
     private func updateDerived(previous: MediaPlaybackState?, current: MediaPlaybackState?) {
+        if current?.bundleIdentifier != previous?.bundleIdentifier {
+            playerVolumeTarget = nil
+            playerVolume = nil
+            playerVolumeBundleID = nil
+            volumeReadID = UUID()
+        }
         guard let current else {
+            quickPeekHideTask?.cancel()
+            showQuickPeek = false
+            quickPeekPlayback = nil
+            isStalled = false
+            stallVerifyTask?.cancel()
+            stallVerifyTask = nil
             applyArtworkColors(for: nil)
             sourceAppIcon = nil
             iconCacheBundleID = nil
@@ -743,13 +761,16 @@ final class MusicManager: ObservableObject {
     private var isSpotify: Bool { playback?.bundleIdentifier == "com.spotify.client" }
 
     func seek(to seconds: TimeInterval) {
+        guard seconds.isFinite, seconds < Double(Int.max) else { return }
         let clamped = max(0, seconds)
+        isStalled = false
         if usingScriptFallback {
             scriptController.seek(to: clamped)
         } else {
             transport.send("set_time \(clamped)")
         }
         if var state = playback {
+            state.isStalled = false
             state.elapsed = clamped
             state.timestamp = Date()
             playback = state
@@ -844,17 +865,24 @@ final class MusicManager: ObservableObject {
         let clamped = min(max(value, 0), 1)
         playerVolume = clamped
         playerVolumeBundleID = bundleID
-        playerVolumeTarget = clamped
+        volumeReadID = UUID()
+        playerVolumeTarget = (bundleID, clamped)
         guard playerVolumeWriter == nil else { return }
         // One write at a time, always the newest value: a script round trip is
         // slower than a drag, and queueing every step would lag behind it.
         playerVolumeWriter = Task { @MainActor [weak self] in
             while let self, let target = self.playerVolumeTarget {
                 self.playerVolumeTarget = nil
-                let ok = await self.scriptController.setPlayerVolume(target, bundleID: bundleID)
-                if !ok { self.playerVolume = nil; break }
+                guard self.sliderControlsPlayer, self.playback?.bundleIdentifier == target.bundleID else { continue }
+                let ok = await self.scriptController.setPlayerVolume(target.value, bundleID: target.bundleID)
+                if !ok, self.playerVolumeTarget == nil, self.playerVolumeBundleID == target.bundleID {
+                    self.playerVolume = nil
+                }
             }
             self?.playerVolumeWriter = nil
+            if self?.playerVolumeBundleID != self?.playback?.bundleIdentifier {
+                self?.refreshPlayerVolume()
+            }
         }
     }
 
@@ -862,10 +890,9 @@ final class MusicManager: ObservableObject {
     /// changes, since Spotify doesn't report them.
     func refreshPlayerModes() {
         guard let current = playback, let app = current.scriptPlayerApp else { return }
-        let identity = current.trackIdentity
         Task { @MainActor [weak self] in
             guard let modes = await self?.scriptController.playerModes(bundleID: current.bundleIdentifier),
-                  let self, var state = self.playback, state.trackIdentity == identity,
+                  let self, var state = self.playback, current.matchesSourceAndTrack(state),
                   // A click is still reaching the player; don't undo it.
                   Date() >= self.modesSettleUntil else { return }
             var repeatMode = modes.repeatMode
@@ -895,7 +922,7 @@ final class MusicManager: ObservableObject {
             repeatOneTask = Task { @MainActor [weak self] in
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .milliseconds(400))
-                    guard let self, self.spotifyRepeatOne else { return }
+                    guard let self, !Task.isCancelled, self.spotifyRepeatOne else { return }
                     await self.loopSpotifyIfAtEnd()
                 }
             }
@@ -910,12 +937,15 @@ final class MusicManager: ObservableObject {
         // The estimate is cheap; only near the end is the real position asked.
         guard state.duration - state.extrapolatedElapsed(at: Date()) < 3,
               let position = await scriptController.playerPosition(bundleID: state.bundleIdentifier),
-              state.duration - position < 1.8 else { return }
+              !Task.isCancelled, spotifyRepeatOne, state.matchesSourceAndTrack(playback),
+              playback?.isPlaying == true, state.duration - position < 1.8 else { return }
         scriptController.seek(to: 0, in: .spotify)
         try? await Task.sleep(for: .seconds(2))
     }
 
     private func refreshPlayerVolume() {
+        let readID = UUID()
+        volumeReadID = readID
         guard sliderControlsPlayer, let bundleID = playback?.bundleIdentifier else {
             playerVolume = nil
             playerVolumeBundleID = nil
@@ -925,7 +955,7 @@ final class MusicManager: ObservableObject {
         guard playerVolumeWriter == nil else { return }
         Task { @MainActor [weak self] in
             guard let value = await self?.scriptController.playerVolume(bundleID: bundleID),
-                  let self, self.playerVolumeWriter == nil,
+                  let self, self.volumeReadID == readID, self.sliderControlsPlayer, self.playerVolumeWriter == nil,
                   self.playback?.bundleIdentifier == bundleID else { return }
             self.playerVolume = value
             self.playerVolumeBundleID = bundleID

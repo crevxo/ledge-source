@@ -93,6 +93,26 @@ final class PlaybackStateTests: XCTestCase {
         ))
     }
 
+    func testPauseAndResumeWithoutPositionDoNotCountPausedTime() {
+        var state = current
+        state.timestamp = Date(timeIntervalSince1970: 100)
+        state.playbackRate = 1
+        let paused = state.merging(payload: .init(isPlaying: false, timestampEpochMicros: 105_000_000))
+        XCTAssertFalse(paused.isPlaying)
+        XCTAssertEqual(paused.elapsed, 45)
+        let resumed = paused.merging(payload: .init(isPlaying: true, timestampEpochMicros: 120_000_000))
+        XCTAssertTrue(resumed.isPlaying)
+        XCTAssertEqual(resumed.extrapolatedElapsed(at: Date(timeIntervalSince1970: 122)), 47)
+    }
+
+    func testRateOnlyUpdateAnchorsPreviousClock() {
+        var state = current
+        state.timestamp = Date(timeIntervalSince1970: 100)
+        state.playbackRate = 1
+        let faster = state.merging(payload: .init(timestampEpochMicros: 105_000_000, playbackRate: 2))
+        XCTAssertEqual(faster.extrapolatedElapsed(at: Date(timeIntervalSince1970: 107)), 49)
+    }
+
     func testMetadataOnlyDiffPreservesPositionTimestamp() {
         let sampled = Date(timeIntervalSince1970: 1_000)
         var state = current

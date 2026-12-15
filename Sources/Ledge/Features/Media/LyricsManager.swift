@@ -20,53 +20,66 @@ final class LyricsManager: ObservableObject {
     @Published private(set) var status = "Lyrics have not been loaded."
     @Published private(set) var isLoading = false
 
-    @AppStorage("media.lyricsEnabled") var lyricsEnabled = false
+    private let defaults: UserDefaults
+    @Published var lyricsEnabled: Bool {
+        didSet {
+            guard oldValue != lyricsEnabled else { return }
+            defaults.set(lyricsEnabled, forKey: "media.lyricsEnabled")
+            schedule(for: MusicManager.shared.playback)
+        }
+    }
+    private let cacheWriter = DispatchQueue(label: "Ledge.lyrics.cache", qos: .utility)
     private var loadedIdentity = ""
     private var cache: [String: CachedLyrics] = [:]
     private var trackObserver: AnyCancellable?
     private var prefetchTask: Task<Void, Never>?
 
-    private init() { loadCache() }
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        lyricsEnabled = defaults.bool(forKey: "media.lyricsEnabled")
+        loadCache()
+    }
 
-    /// Fetches as soon as the track changes rather than when the media card
-    /// happens to appear. Opening the notch mid-song used to start the lookup
-    /// from scratch, which is the whole of the perceived delay.
+    // One task per track, independent of how many displays show the card.
     func startPrefetching() {
         guard trackObserver == nil else { return }
         trackObserver = MusicManager.shared.$playback
-            .map { $0?.trackIdentity ?? "" }
-            .removeDuplicates()
-            .debounce(for: .milliseconds(350), scheduler: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.prefetchTask?.cancel()
-                self?.prefetchTask = Task { @MainActor [weak self] in
-                    await self?.load(for: MusicManager.shared.playback)
-                }
-            }
+            .removeDuplicates { $0?.trackIdentity == $1?.trackIdentity }
+            .sink { [weak self] playback in self?.schedule(for: playback) }
     }
 
-    func load(for playback: MediaPlaybackState?) async {
-        guard lyricsEnabled, let playback, playback.hasContent else {
-            clear(status: "Lyrics are off.")
+    func schedule(for playback: MediaPlaybackState?) {
+        guard lyricsEnabled, !Self.hiddenForRender, let playback, playback.hasContent else {
+            prefetchTask?.cancel()
+            prefetchTask = nil
+            clear(status: lyricsEnabled ? "No track playing." : "Lyrics are off.")
             return
         }
         let identity = playback.trackIdentity
         guard identity != loadedIdentity else { return }
+        prefetchTask?.cancel()
+        prefetchTask = nil
         loadedIdentity = identity
-        isLoading = false
         lines = []
         plainLyrics = ""
+        isLoading = false
         if let cached = cache[identity] {
             apply(cached.result)
             return
         }
-
         isLoading = true
         status = "Looking up lyrics…"
+        prefetchTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+            guard !Task.isCancelled else { return }
+            await self?.load(playback)
+        }
+    }
+
+    private func load(_ playback: MediaPlaybackState) async {
+        let identity = playback.trackIdentity
         defer {
-            // An older request must not clear the loading state of the track
-            // that replaced it while the network operation was in flight.
-            if loadedIdentity == identity { isLoading = false }
+            if !Task.isCancelled, loadedIdentity == identity { isLoading = false }
         }
         do {
             var components = URLComponents(string: "https://lrclib.net/api/get")!
@@ -74,8 +87,8 @@ final class LyricsManager: ObservableObject {
                 URLQueryItem(name: "artist_name", value: playback.artist),
                 URLQueryItem(name: "track_name", value: playback.title),
             ]
-            if playback.duration > 0 {
-                items.append(URLQueryItem(name: "duration", value: String(Int(playback.duration.rounded()))))
+            if playback.duration > 0, let seconds = Int(exactly: playback.duration.rounded()) {
+                items.append(URLQueryItem(name: "duration", value: String(seconds)))
             }
             components.queryItems = items
             guard let url = components.url else { throw LyricsError.invalidRequest }
@@ -83,8 +96,7 @@ final class LyricsManager: ObservableObject {
             request.timeoutInterval = 8
             request.setValue(AppMetadata.userAgent, forHTTPHeaderField: "User-Agent")
             let (data, response) = try await URLSession.shared.data(for: request)
-            guard !Task.isCancelled, loadedIdentity == identity,
-                  MusicManager.shared.playback?.trackIdentity == identity else { return }
+            guard !Task.isCancelled, loadedIdentity == identity else { return }
             guard let http = response as? HTTPURLResponse else { throw LyricsError.invalidResponse }
             let result: LyricsResult
             if http.statusCode == 404 {
@@ -96,21 +108,13 @@ final class LyricsManager: ObservableObject {
                 guard (200..<300).contains(http.statusCode) else { throw LyricsError.server(http.statusCode) }
                 result = try JSONDecoder().decode(LyricsResult.self, from: data)
             }
-            guard loadedIdentity == identity,
-                  MusicManager.shared.playback?.trackIdentity == identity else { return }
+            guard !Task.isCancelled, loadedIdentity == identity else { return }
             cache[identity] = CachedLyrics(result: result, fetchedAt: Date())
             trimCache()
             saveCache()
             apply(result)
         } catch {
-            // A newer track superseded this lookup (SwiftUI cancels the old
-            // `.task`); leave the UI to the request that replaced it.
-            if Task.isCancelled || (error as? URLError)?.code == .cancelled {
-                if loadedIdentity == identity { loadedIdentity = "" }
-                return
-            }
-            guard loadedIdentity == identity,
-                  MusicManager.shared.playback?.trackIdentity == identity else { return }
+            guard !Task.isCancelled, loadedIdentity == identity else { return }
             lines = []
             plainLyrics = ""
             status = (error as? LocalizedError)?.errorDescription ?? "Lyrics could not be loaded."
@@ -120,8 +124,6 @@ final class LyricsManager: ObservableObject {
         }
     }
 
-    /// A 404 is the service's real answer for this track; anything else
-    /// (timeout, offline, 5xx) is worth retrying.
     /// Searches by title and artist and keeps the synced match whose length is
     /// closest to the playing track. Versions of a song usually share their
     /// opening, so a near match lines up at least until the edits diverge.
@@ -194,7 +196,7 @@ final class LyricsManager: ObservableObject {
     private func saveCache() {
         let snapshot = cache
         let url = Self.cacheURL
-        Task.detached(priority: .utility) {
+        cacheWriter.async {
             guard let data = try? JSONEncoder().encode(snapshot) else { return }
             try? FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -223,26 +225,26 @@ final class LyricsManager: ObservableObject {
     }
 
     nonisolated static func parse(_ text: String) -> [TimedLyricLine] {
-        let pattern = #"\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.*)"#
+        let pattern = #"\[(\d{1,3}):([0-5]\d)(?:\.(\d{1,3}))?\]"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
-        return text.split(whereSeparator: \.isNewline).compactMap { raw in
-            let line = String(raw)
-            let range = NSRange(line.startIndex..<line.endIndex, in: line)
-            guard let match = regex.firstMatch(in: line, range: range), match.numberOfRanges == 5,
-                  let minuteRange = Range(match.range(at: 1), in: line),
-                  let secondRange = Range(match.range(at: 2), in: line),
-                  let textRange = Range(match.range(at: 4), in: line),
-                  let minutes = Double(line[minuteRange]),
-                  let seconds = Double(line[secondRange]) else { return nil }
-            var fraction = 0.0
-            if let fractionRange = Range(match.range(at: 3), in: line) {
-                let rawFraction = String(line[fractionRange])
-                fraction = (Double(rawFraction) ?? 0) / pow(10, Double(rawFraction.count))
+        var lines: [TimedLyricLine] = []
+        for raw in text.split(whereSeparator: \.isNewline) {
+            let line = String(raw).trimmingCharacters(in: .whitespaces)
+            var rest = line[...]
+            var times: [Double] = []
+            // LRC can reuse one line at several timestamps, e.g. a chorus.
+            while let match = regex.firstMatch(in: line, options: .anchored, range: NSRange(rest.startIndex..., in: line)),
+                  let minutes = Range(match.range(at: 1), in: line).flatMap({ Double(line[$0]) }),
+                  let seconds = Range(match.range(at: 2), in: line).flatMap({ Double(line[$0]) }),
+                  let span = Range(match.range, in: line) {
+                let fraction = Range(match.range(at: 3), in: line).flatMap { Double("0." + line[$0]) } ?? 0
+                times.append(minutes * 60 + seconds + fraction)
+                rest = line[span.upperBound...].drop(while: \.isWhitespace)
             }
-            let content = String(line[textRange]).trimmingCharacters(in: .whitespaces)
-            guard !content.isEmpty else { return nil }
-            return TimedLyricLine(time: minutes * 60 + seconds + fraction, text: content)
-        }.sorted { $0.time < $1.time }
+            guard !rest.isEmpty else { continue }
+            for time in times { lines.append(TimedLyricLine(time: time, text: String(rest))) }
+        }
+        return lines.sorted { $0.time < $1.time }
     }
 }
 

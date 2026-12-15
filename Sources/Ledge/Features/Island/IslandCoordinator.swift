@@ -34,6 +34,20 @@ enum IslandAlert: Equatable {
     /// Volume or brightness, for as long as the HUD coordinator keeps it up.
     case hud
 
+    @MainActor
+    func isEnabled(in settings: SettingsStore) -> Bool {
+        guard settings.liveActivitiesEnabled else { return false }
+        switch self {
+        case .trackChange: return settings.mediaLiveActivity
+        case .battery(.lowBattery): return settings.batteryLiveActivity && settings.lowBatteryAlerts
+        case .battery: return settings.batteryLiveActivity
+        case .bluetooth: return settings.bluetoothLiveActivity
+        case .capsLock: return settings.capsLockAlerts
+        case .transferFinished: return settings.transferActivity
+        case .hud: return true
+        }
+    }
+
     /// Changes whenever the content does, so a replacement alert crossfades.
     var key: String {
         switch self {
@@ -213,7 +227,7 @@ final class IslandCoordinator: ObservableObject {
     /// Development only: raises an alert through the normal path, gated by the
     /// same `debug.remoteControl` default as the rest of the debug channel.
     func debugPresent(_ alert: IslandAlert, for duration: TimeInterval) {
-        present(alert, for: duration)
+        present(alert, for: duration, preview: true)
     }
 
     // MARK: Activities
@@ -248,7 +262,9 @@ final class IslandCoordinator: ObservableObject {
     }
 
     private func applyMonitorSettings() {
+        if let alert, !alert.isEnabled(in: settings) { dismissAlert() }
         let enabled = settings.liveActivitiesEnabled
+        if !enabled { pinnedPrimaryID = nil }
         enabled && settings.transferActivity ? TransferMonitor.shared.start() : TransferMonitor.shared.stop()
         enabled && settings.capsLockAlerts ? CapsLockMonitor.shared.start() : CapsLockMonitor.shared.stop()
     }
@@ -257,8 +273,8 @@ final class IslandCoordinator: ObservableObject {
 
     /// A new alert replaces whatever alert is up, as on iPhone. `duration` nil
     /// means another object decides when it ends.
-    private func present(_ next: IslandAlert, for duration: TimeInterval?) {
-        guard settings.liveActivitiesEnabled else { return }
+    private func present(_ next: IslandAlert, for duration: TimeInterval?, preview: Bool = false) {
+        guard preview ? settings.liveActivitiesEnabled : next.isEnabled(in: settings) else { return }
         alertTask?.cancel()
         alert = next
         guard let duration else { return }

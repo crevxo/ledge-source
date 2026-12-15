@@ -34,6 +34,7 @@ final class TransferMonitor: ObservableObject {
     /// A transfer that ran to completion, for the "done" alert.
     let completions = PassthroughSubject<FileTransfer, Never>()
 
+    private var subscriptionID: UUID?
     private var subscriber: Any?
     private var tracked: [ObjectIdentifier: Tracked] = [:]
     private var publishScheduled = false
@@ -50,18 +51,27 @@ final class TransferMonitor: ObservableObject {
         guard subscriber == nil,
               let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         else { return }
+        let subscription = UUID()
+        subscriptionID = subscription
         subscriber = Progress.addSubscriber(forFileURL: downloads) { [weak self] progress in
             // Called on an arbitrary queue; the returned block runs when the
             // publisher unpublishes, which is how completion is learned.
-            DispatchQueue.main.async { [weak self] in self?.track(progress) }
+            DispatchQueue.main.async { [weak self] in
+                guard self?.subscriptionID == subscription else { return }
+                self?.track(progress)
+            }
             return { [weak self] in
-                DispatchQueue.main.async { [weak self] in self?.untrack(progress) }
+                DispatchQueue.main.async { [weak self] in
+                    guard self?.subscriptionID == subscription else { return }
+                    self?.untrack(progress)
+                }
             }
         }
     }
 
     func stop() {
         guard subscriber != nil else { return }
+        subscriptionID = nil
         if let subscriber { Progress.removeSubscriber(subscriber) }
         subscriber = nil
         tracked.values.forEach { $0.observations.forEach { $0.invalidate() } }
@@ -84,12 +94,16 @@ final class TransferMonitor: ObservableObject {
         schedulePublish()
     }
 
+    nonisolated static func completed(_ progress: Progress) -> Bool {
+        !progress.isCancelled && (progress.isFinished || progress.fractionCompleted >= 1)
+    }
+
     private func untrack(_ progress: Progress) {
         let id = ObjectIdentifier(progress)
         guard let entry = tracked.removeValue(forKey: id) else { return }
         entry.observations.forEach { $0.invalidate() }
         let snapshot = Self.snapshot(of: progress)
-        if !progress.isCancelled, snapshot.fractionCompleted >= 0.999 || progress.isFinished {
+        if Self.completed(progress) {
             completions.send(snapshot)
         }
         schedulePublish()
@@ -127,7 +141,7 @@ final class TransferMonitor: ObservableObject {
             fractionCompleted: min(1, max(0, progress.fractionCompleted)),
             completedBytes: progress.completedUnitCount,
             totalBytes: progress.totalUnitCount,
-            secondsRemaining: progress.estimatedTimeRemaining.flatMap { $0 > 0 ? $0 : nil }
+            secondsRemaining: progress.estimatedTimeRemaining.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         )
     }
 

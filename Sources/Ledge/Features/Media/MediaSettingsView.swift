@@ -6,7 +6,7 @@ import SwiftUI
 struct MediaSettingsView: View {
     @ObservedObject private var manager = MusicManager.shared
     @ObservedObject private var settings = SettingsStore.shared
-    @AppStorage("media.lyricsEnabled") private var lyricsEnabled = false
+    @ObservedObject private var lyrics = LyricsManager.shared
     @AppStorage("media.realAudioWaveform") private var realAudioWaveform = true
     @AppStorage("liveActivities.wingLiveLevels") private var wingLiveLevels = false
     @AppStorage(SystemAudioMeter.waveformSourceKey) private var waveformSource = ""
@@ -79,8 +79,8 @@ struct MediaSettingsView: View {
                     .resettable($manager.volumeTarget, to: "player")
                     .padding(.leading, 16)
                 }
-                Toggle("Synced lyrics", isOn: $lyricsEnabled)
-                    .resettable($lyricsEnabled, to: false)
+                Toggle("Synced lyrics", isOn: $lyrics.lyricsEnabled)
+                    .resettable($lyrics.lyricsEnabled, to: false)
                 Toggle("Find missing artwork online", isOn: $manager.remoteArtworkEnabled)
                     .resettable($manager.remoteArtworkEnabled, to: false)
             }

@@ -192,11 +192,7 @@ struct ElapsedTime: View {
     }
 
     nonisolated static func format(_ interval: TimeInterval) -> String {
-        let total = max(0, Int(interval))
-        let hours = total / 3600, minutes = (total % 3600) / 60, seconds = total % 60
-        return hours > 0
-            ? String(format: "%d:%02d:%02d", hours, minutes, seconds)
-            : String(format: "%d:%02d", minutes, seconds)
+        MediaPlaybackState.formatTime(interval)
     }
 }
 
@@ -462,7 +458,7 @@ struct TransferExpandedView: View {
             formatter.maximumUnitCount = 1
             if let text = formatter.string(from: remaining) { return "\(text) left" }
         }
-        return "\(Int((transfer.fractionCompleted * 100).rounded()))%"
+        return "\(Int((transfer.fractionCompleted * 100).rounded(.down)))%"
     }
 }
 

@@ -74,6 +74,11 @@ struct MediaPlaybackState {
     /// Identity of the track (not the playback position) — used to detect song changes.
     var trackIdentity: String { "\(title)\u{1F}\(artist)\u{1F}\(album)" }
 
+    func matchesSourceAndTrack(_ other: Self?) -> Bool {
+        guard let other else { return false }
+        return bundleIdentifier == other.bundleIdentifier && trackIdentity == other.trackIdentity
+    }
+
     /// Extrapolated playback position at `date` without polling.
     func extrapolatedElapsed(at date: Date = Date()) -> TimeInterval {
         // A stalled player is not making progress, so running the clock forward
@@ -85,6 +90,7 @@ struct MediaPlaybackState {
     }
 
     private func clamped(_ value: TimeInterval) -> TimeInterval {
+        guard value.isFinite else { return 0 }
         let low = max(0, value)
         guard duration > 0 else { return low }
         return min(low, duration)
@@ -94,15 +100,14 @@ struct MediaPlaybackState {
 
     /// "3:41" / "1:02:11" style formatting.
     static func formatTime(_ seconds: TimeInterval) -> String {
-        guard seconds.isFinite, seconds >= 0 else { return "0:00" }
-        let total = Int(seconds.rounded(.down))
+        guard seconds >= 0, let total = Int(exactly: seconds.rounded(.down)) else { return "0:00" }
         let h = total / 3600
         let m = (total % 3600) / 60
         let s = total % 60
         if h > 0 {
-            return String(format: "%d:%02d:%02d", h, m, s)
+            return String(format: "%lld:%02lld:%02lld", h, m, s)
         }
-        return String(format: "%d:%02d", m, s)
+        return String(format: "%lld:%02lld", m, s)
     }
 }
 
