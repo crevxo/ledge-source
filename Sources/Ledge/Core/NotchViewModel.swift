@@ -121,7 +121,38 @@ final class NotchViewModel: ObservableObject {
         // the enlarged window has been laid out around the same screen centre.
         state = .open
         onStateChange?(.open)
+        watchForExit()
     }
+
+    /// A backstop for hover-out that doesn't rely on SwiftUI's exit event,
+    /// which a real pointer can skip (an exit during the open morph, say).
+    /// Once the pointer has been inside the open island, leaving it for the
+    /// close delay closes it. Opening by shortcut with the pointer elsewhere
+    /// doesn't count until the pointer comes in.
+    private func watchForExit() {
+        exitWatchTask?.cancel()
+        exitWatchTask = Task { [weak self] in
+            var wasInside = false
+            var outsideSince: Date?
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(100))
+                guard let self, !Task.isCancelled, self.state == .open else { return }
+                if self.isPinned { outsideSince = nil; continue }
+                if self.pointerIsInsideOpenNotch {
+                    wasInside = true
+                    outsideSince = nil
+                } else if wasInside {
+                    let since = outsideSince ?? Date()
+                    outsideSince = since
+                    if Date().timeIntervalSince(since) >= max(0.1, self.settings.closeDelay) {
+                        self.finishClose(animated: true)
+                        return
+                    }
+                }
+            }
+        }
+    }
+    private var exitWatchTask: Task<Void, Never>?
 
     func close(after delay: TimeInterval = 0) {
         hoverOpenTask?.cancel()
@@ -148,6 +179,7 @@ final class NotchViewModel: ObservableObject {
     }
 
     private func finishClose(animated: Bool) {
+        exitWatchTask?.cancel()
         isPinned = false
         if animated {
             withAnimation(Self.closeAnimation) { state = .closed }
@@ -206,8 +238,14 @@ final class NotchViewModel: ObservableObject {
             // The view changes size and identity during the notch morph, which
             // can emit a synthetic hover-exit at the top edge. Trust the actual
             // cursor position before closing so it cannot enter an open/close
-            // feedback loop.
-            guard !self.pointerIsInsideOpenNotch else { return }
+            // feedback loop. A slow exit can still be inside that margin (or a
+            // rounded corner) when the delay ends, and no second exit event
+            // will come, so keep watching until the pointer is really out.
+            // Coming back in cancels this task through the hover-enter.
+            while self.pointerIsInsideOpenNotch {
+                try? await Task.sleep(for: .milliseconds(50))
+                guard !Task.isCancelled, self.state == .open, !self.isPinned else { return }
+            }
             self.finishClose(animated: true)
         }
     }
