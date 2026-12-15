@@ -77,17 +77,19 @@ enum NotchPreviewRenderer {
             let wallpaper = NSImage(contentsOfFile: "/System/Library/Desktop Pictures/Sonoma.heic")
             let settings = SettingsStore.shared
             let island = CGSize(width: 380, height: max(180, settings.openHeight))
+            // Rendered well past 2x so the site's enlarged view stays sharp on
+            // Retina screens instead of looking like a zoomed screenshot.
             let openScene = CGSize(width: 720, height: 300)
             write(siteScene(wallpaper, size: openScene, focusY: 0.08) {
                 openIsland(MediaPlayerCard(), size: island)
-            }, to: folder.appendingPathComponent("ledge-open.png"))
+            }, to: folder.appendingPathComponent("ledge-open.png"), scale: 4)
 
             let wings = CGSize(width: notchSize.width + 2 * 44, height: notchSize.height)
             // Close in on the notch: the site shows it as wide as the open shot.
             let closedScene = CGSize(width: 320, height: 52)
             write(siteScene(wallpaper, size: closedScene, focusY: 0.08) {
                 closedNotch(size: wings)
-            }, to: folder.appendingPathComponent("ledge-closed.png"), scale: 4)
+            }, to: folder.appendingPathComponent("ledge-closed.png"), scale: 8)
 
             let tint = NSColor(MusicManager.shared.artworkTint).usingColorSpace(.sRGB)
             let geometry = """
