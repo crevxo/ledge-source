@@ -383,7 +383,7 @@ struct TransferExpandedView: View {
     }
 
     /// The card's height below the cutout.
-    static let cardHeight: CGFloat = 160
+    static let cardHeight: CGFloat = 151
 
     /// Without a file to reveal there is no button, so the card is shorter
     /// instead of leaving the button's space empty.
@@ -392,12 +392,12 @@ struct TransferExpandedView: View {
     }
 
     private func card(_ transfer: FileTransfer, others: Int) -> some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 13) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     TransferGlyph(kind: transfer.kind, size: 24)
-                        .frame(height: 30, alignment: .leading)
-                        .padding(.bottom, 6)
+                        .frame(height: 28, alignment: .leading)
+                        .padding(.bottom, 4)
                     Text(title(transfer.kind))
                         .font(.system(size: 15, weight: .semibold))
                     Text(others > 0 ? "\(transfer.name) and \(others) more" : transfer.name)
@@ -470,7 +470,7 @@ struct TransferExpandedView: View {
 struct RequestExpandedView: View {
     @ObservedObject private var watcher = BannerRequestWatcher.shared
 
-    static let height: CGFloat = 142
+    static let height: CGFloat = 132
     /// An AirDrop naming its file has one more line.
     static let fileLineHeight: CGFloat = 20
 
@@ -480,11 +480,11 @@ struct RequestExpandedView: View {
 
     var body: some View {
         if let request = watcher.request {
-            VStack(spacing: 18) {
-                VStack(spacing: 3) {
+            VStack(spacing: 14) {
+                VStack(spacing: 2) {
                     glyph(request.kind)
-                        .frame(height: 30)
-                        .padding(.bottom, 7)
+                        .frame(height: 28)
+                        .padding(.bottom, 5)
                     Text(request.title)
                         .font(.system(size: 15, weight: .semibold))
                         .lineLimit(1)
