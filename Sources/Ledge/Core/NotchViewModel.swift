@@ -34,19 +34,34 @@ final class NotchViewModel: ObservableObject {
         case .media: break
         // Same width as the player, so every activity is one island size.
         case .capture:
-            return CGSize(width: max(340, settings.openWidth),
+            return CGSize(width: islandWidth,
                           height: IslandLayout.height(content: 50, notch: geometry.notchSize.height))
         case .transfers:
-            return CGSize(width: max(340, settings.openWidth),
+            return CGSize(width: islandWidth,
                           height: IslandLayout.height(content: TransferExpandedView.cardHeight,
                                                       notch: geometry.notchSize.height))
         case .request:
-            return CGSize(width: max(340, settings.openWidth),
+            return CGSize(width: islandWidth,
                           height: IslandLayout.height(content: RequestExpandedView.height,
                                                       notch: geometry.notchSize.height))
         }
-        let extra = settings.playerVolume ? SettingsStore.volumeRowHeight : 0
-        return CGSize(width: max(340, settings.openWidth), height: max(180, settings.openHeight) + extra)
+        // Extras get room of their own rather than squeezing the player.
+        let extraHeight = (settings.playerVolume ? SettingsStore.volumeRowHeight : 0)
+            + (LyricsManager.shared.lyricsEnabled ? SettingsStore.lyricRowHeight : 0)
+        let extraWidth: CGFloat = settings.playerShuffleRepeat ? 40 : 0
+        return CGSize(width: islandWidth + extraWidth,
+                      height: max(180, settings.openHeight) + extraHeight)
+    }
+
+    /// A little larger on larger screens: the square root of how much wider
+    /// the screen is than a 14-inch MacBook Pro's, so a 16-inch gains about 6%.
+    var screenScale: CGFloat {
+        let ratio = geometry.screenFrame.width / 1512
+        return min(1.2, max(1, ratio.squareRoot()))
+    }
+
+    var islandWidth: CGFloat {
+        (max(340, settings.openWidth) * screenScale).rounded()
     }
 
     /// Width of the live-activity wing on ONE side of the cutout. Both sides

@@ -13,6 +13,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var featureSyncScheduled = false
     private var appliedBluetoothWanted: Bool?
 
+    func applicationWillTerminate(_ notification: Notification) {
+        // Notification Center's banners must never stay hidden after Ledge.
+        BannerRequestWatcher.shared.restoreHiddenWindow()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let index = CommandLine.arguments.firstIndex(of: "--render-preview"),
            CommandLine.arguments.indices.contains(index + 1) {

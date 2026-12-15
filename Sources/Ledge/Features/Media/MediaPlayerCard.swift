@@ -69,16 +69,16 @@ struct MediaPlayerCard: View {
                     color: .white,
                     height: 19
                 )
-                // With lyrics on, the current line takes the artist's place.
-                if lyrics.lyricsEnabled, !lyrics.lines.isEmpty {
-                    LyricLine(playback: playback, fallback: playback.artist)
-                } else {
-                    MediaMarqueeText(
-                        text: playback.artist,
-                        font: .system(size: 13.5),
-                        color: .white.opacity(0.5),
-                        height: 17
-                    )
+                MediaMarqueeText(
+                    text: subtitle(playback),
+                    font: .system(size: 13.5),
+                    color: .white.opacity(0.5),
+                    height: 17
+                )
+                // Lyrics are an add-on: their own line, below artist and album.
+                if lyrics.lyricsEnabled {
+                    LyricLine(playback: playback, fallback: " ")
+                        .padding(.top, 3)
                 }
             }
             if manager.showVisualizer {
@@ -93,6 +93,14 @@ struct MediaPlayerCard: View {
                 )
             }
         }
+    }
+
+    /// "Artist — Album", or just one when the other is missing or repeats
+    /// the title (a single).
+    private func subtitle(_ playback: MediaPlaybackState) -> String {
+        if playback.album.isEmpty || playback.album == playback.title { return playback.artist }
+        if playback.artist.isEmpty { return playback.album }
+        return "\(playback.artist) — \(playback.album)"
     }
 
     private func artwork(_ playback: MediaPlaybackState, size: CGFloat) -> some View {

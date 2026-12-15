@@ -13,7 +13,8 @@ struct BannerRequest: Equatable, Identifiable {
     let subtitle: String
 }
 
-/// Brings AirDrop requests and incoming calls into the island.
+/// Brings AirDrop requests and incoming calls into the island, in place of
+/// Apple's own banner, never beside it.
 ///
 /// macOS has no API for either, but it shows both as Notification Center
 /// banners whose Accept and Decline are accessibility actions on the banner.
@@ -36,6 +37,8 @@ final class BannerRequestWatcher: ObservableObject {
     private init() {}
 
     func start() {
+        // A crash while a request was up would leave every banner hidden.
+        restoreIfLeftHidden()
         // For previews: `defaults write com.santiago.ledge debug.request airDrop`
         // (or `call`) shows a sample request on the next launch.
         if let sample = UserDefaults.standard.string(forKey: "debug.request") {
@@ -84,6 +87,7 @@ final class BannerRequestWatcher: ObservableObject {
     }
 
     private func clear() {
+        restoreHiddenWindow()
         element = nil
         acceptAction = nil
         declineAction = nil
@@ -104,14 +108,21 @@ final class BannerRequestWatcher: ObservableObject {
         }
         let root = AXUIElementCreateApplication(app.processIdentifier)
         var found: (AXUIElement, String, String, [String])?
+        var bannerWindow: AXUIElement?
         for window in children(of: root, attribute: kAXWindowsAttribute) {
             if let match = findBanner(in: window, depth: 0) {
                 found = match
+                bannerWindow = window
                 break
             }
         }
         guard let (banner, accept, decline, texts) = found,
-              let kind = Self.kind(of: texts) else {
+              let kind = Self.kind(of: texts),
+              let bannerWindow,
+              // Never both at once: Ledge only takes over once Apple's own
+              // banner is out of sight. If macOS won't let it move, Apple's
+              // banner stays and Ledge shows nothing.
+              hide(bannerWindow) else {
             clear()
             return
         }
@@ -132,6 +143,76 @@ final class BannerRequestWatcher: ObservableObject {
         declineAction = decline
         if request != next { request = next }
     }
+
+    /// Notification Center draws every banner in one full-screen window, so
+    /// hiding the request hides all banners. Its place is remembered and it
+    /// goes back the moment the request ends, and when Ledge quits.
+    private var hiddenWindow: AXUIElement?
+    private var hiddenWindowOrigin = CGPoint.zero
+
+    func restoreHiddenWindow() {
+        guard let window = hiddenWindow else { return }
+        var origin = hiddenWindowOrigin
+        if let value = AXValueCreate(.cgPoint, &origin) {
+            AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, value)
+        }
+        hiddenWindow = nil
+    }
+
+    private func restoreIfLeftHidden() {
+        guard AXIsProcessTrusted(),
+              let app = NSRunningApplication.runningApplications(
+                withBundleIdentifier: "com.apple.notificationcenterui").first else { return }
+        let root = AXUIElementCreateApplication(app.processIdentifier)
+        for window in children(of: root, attribute: kAXWindowsAttribute) {
+            guard let point = position(of: window), point.y <= Self.hiddenY + 1 else { continue }
+            var origin = CGPoint.zero
+            if let value = AXValueCreate(.cgPoint, &origin) {
+                AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, value)
+            }
+        }
+    }
+
+    private func position(of window: AXUIElement) -> CGPoint? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+        var point = CGPoint.zero
+        AXValueGetValue(value as! AXValue, .cgPoint, &point)
+        return point
+    }
+
+    /// Moves Apple's banner above the top of the screen, where it keeps
+    /// working (its actions still answer) but can't be seen. True once it is
+    /// out of sight.
+    private func hide(_ window: AXUIElement) -> Bool {
+        var value: CFTypeRef?
+        if AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &value) == .success,
+           let value, CFGetTypeID(value) == AXValueGetTypeID() {
+            var point = CGPoint.zero
+            AXValueGetValue(value as! AXValue, .cgPoint, &point)
+            if point.y <= Self.hiddenY + 1 { return true }
+            hiddenWindowOrigin = point
+        }
+        var settable: DarwinBoolean = false
+        guard AXUIElementIsAttributeSettable(window, kAXPositionAttribute as CFString, &settable) == .success,
+              settable.boolValue else { return false }
+        var target = CGPoint(x: 0, y: Self.hiddenY)
+        guard let position = AXValueCreate(.cgPoint, &target),
+              AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, position) == .success
+        else { return false }
+        // Check it really moved; some windows accept the call and stay put.
+        var moved: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &moved) == .success,
+              let moved, CFGetTypeID(moved) == AXValueGetTypeID() else { return false }
+        var point = CGPoint.zero
+        AXValueGetValue(moved as! AXValue, .cgPoint, &point)
+        guard point.y <= Self.hiddenY + 1 else { return false }
+        hiddenWindow = window
+        return true
+    }
+
+    private static let hiddenY: CGFloat = -10_000
 
     /// A banner is any element offering both an Accept and a Decline action.
     private func findBanner(in element: AXUIElement, depth: Int) -> (AXUIElement, String, String, [String])? {

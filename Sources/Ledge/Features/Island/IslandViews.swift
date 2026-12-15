@@ -520,8 +520,8 @@ struct TransferExpandedView: View {
     }
 }
 
-/// An AirDrop request or a call, as the iPhone island shows them: who and
-/// what on top, Decline and Accept below.
+/// An AirDrop request or a call: who and what centred on top, Decline and
+/// Accept below.
 struct RequestExpandedView: View {
     @ObservedObject private var watcher = BannerRequestWatcher.shared
 
@@ -529,22 +529,21 @@ struct RequestExpandedView: View {
 
     var body: some View {
         if let request = watcher.request {
-            VStack(spacing: 20) {
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        glyph(request.kind)
-                            .frame(height: 30, alignment: .leading)
-                            .padding(.bottom, 6)
-                        Text(request.title)
-                            .font(.system(size: 15, weight: .semibold))
-                            .lineLimit(1)
-                        Text(request.subtitle)
-                            .font(.system(size: 13.5))
-                            .foregroundStyle(.white.opacity(0.5))
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
+            VStack(spacing: 18) {
+                VStack(spacing: 3) {
+                    glyph(request.kind)
+                        .frame(height: 30)
+                        .padding(.bottom, 7)
+                    Text(request.title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .lineLimit(1)
+                    Text(request.subtitle)
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(.white.opacity(0.5))
+                        .lineLimit(1)
                 }
+                .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.center)
                 HStack(spacing: 10) {
                     Button("Decline") { watcher.decline() }
                         .buttonStyle(IslandCapsuleButtonStyle(role: request.kind == .call ? .destructive : .neutral))
