@@ -223,9 +223,10 @@ struct ActivitiesSettingsView: View {
                 Toggle(isOn: $settings.airPodsControlAlerts) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("AirPods call mode alerts")
-                        Text("Show a tip if a stem press may mute the mic instead of pausing music.")
+                        Text("If your AirPods seem stuck in call mode, pressing the stem can mute the mic instead of pausing music. Ledge shows a tip to help you get pause working again.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .resettable($settings.airPodsControlAlerts, to: true)
