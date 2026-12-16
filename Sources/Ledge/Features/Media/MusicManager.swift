@@ -493,6 +493,52 @@ final class MusicManager: ObservableObject {
 
     private var stallVerifyTask: Task<Void, Never>?
 
+    // MARK: Lyric sync
+
+    /// Lyrics are only as good as the position they're timed against, and
+    /// the system's now-playing position drifts: Spotify sends few updates
+    /// while a song plays and rounds what it sends. While lyrics are on
+    /// screen, the player is asked for its exact position every few seconds
+    /// and the clock is corrected when it's off.
+    private var lyricViewers = 0
+    private var lyricSyncTask: Task<Void, Never>?
+
+    func lyricsAppeared() {
+        lyricViewers += 1
+        guard lyricSyncTask == nil else { return }
+        lyricSyncTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                await self?.resyncPosition()
+                try? await Task.sleep(for: .seconds(4))
+            }
+        }
+    }
+
+    func lyricsDisappeared() {
+        lyricViewers = max(0, lyricViewers - 1)
+        guard lyricViewers == 0 else { return }
+        lyricSyncTask?.cancel()
+        lyricSyncTask = nil
+    }
+
+    private func resyncPosition() async {
+        guard let current = playback, current.isPlaying, !isStalled else { return }
+        // The answer is taken as true halfway through the round trip.
+        let asked = Date()
+        guard let position = await scriptController.playerPosition(
+            bundleID: current.bundleIdentifier, onlyIfGranted: true) else { return }
+        let answered = Date()
+        guard let now = playback, now.matchesSourceAndTrack(current), now.isPlaying,
+              now.timestamp == current.timestamp else { return }
+        let at = asked.addingTimeInterval(answered.timeIntervalSince(asked) / 2)
+        let expected = now.extrapolatedElapsed(at: at)
+        // A seek just happened, or the read was slow: leave it to the next round.
+        guard answered.timeIntervalSince(asked) < 0.5,
+              abs(position - expected) > 0.12, abs(position - expected) < 10 else { return }
+        playback?.elapsed = position
+        playback?.timestamp = at
+    }
+
     /// Spotify sends few updates while a song simply plays, and around a track
     /// start it can send two in a row whose positions barely move. That looks
     /// like a stall, and with no further update the bar stays frozen for the

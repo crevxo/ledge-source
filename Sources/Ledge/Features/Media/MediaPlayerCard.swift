@@ -345,9 +345,14 @@ private struct LyricLine: View {
     let fallback: String
     @ObservedObject private var manager = LyricsManager.shared
 
+    /// Lines show this much before their timestamp. The eye expects the words
+    /// a touch ahead of the voice, as in Apple Music, and it covers drawing.
+    private static let lead: TimeInterval = 0.2
+
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.25)) { context in
-            let elapsed = playback.extrapolatedElapsed(at: context.date)
+        // Checked 20 times a second, so a line changes within 50 ms of its time.
+        TimelineView(.animation(minimumInterval: 0.05, paused: !playback.isPlaying)) { context in
+            let elapsed = playback.extrapolatedElapsed(at: context.date) + Self.lead
             let index = manager.lines.lastIndex(where: { $0.time <= elapsed })
             let text = index.flatMap { manager.lines.indices.contains($0) ? manager.lines[$0].text : nil } ?? ""
             // Never cut off: a long line wraps, and the island is sized for
@@ -359,6 +364,8 @@ private struct LyricLine: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: 17, alignment: .topLeading)
         }
+        .onAppear { MusicManager.shared.lyricsAppeared() }
+        .onDisappear { MusicManager.shared.lyricsDisappeared() }
     }
 }
 
