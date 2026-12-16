@@ -9,6 +9,7 @@ struct NotchRootView: View {
     /// to expand before SwiftUI receives the open state; tying the shell size
     /// straight to that state is what let the open content pop in at its final
     /// centre position.
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var openRevealProgress: CGFloat = 0
 
     var body: some View {
@@ -39,6 +40,15 @@ struct NotchRootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.19)) { view in
+            view.clipShape(MenuBarRevealMask(
+                side: vm.revealedSide,
+                cutoutWidth: vm.geometry.notchSize.width,
+                height: vm.geometry.topEdgeRenderMargin + (vm.state == .open
+                    ? vm.geometry.menuBarFrame.height : vm.geometry.notchSize.height),
+                expanded: vm.state == .open
+            ))
+        }
         .ignoresSafeArea()
         .onAppear {
             openRevealProgress = vm.state == .open ? 1 : 0
@@ -48,7 +58,6 @@ struct NotchRootView: View {
                 // First render the expanded content behind the *closed* notch,
                 // then grow the shell on the next display pass. That gives the
                 // clip shape a real source geometry to reveal from.
-                openRevealProgress = 0
                 DispatchQueue.main.async {
                     guard vm.state == .open else { return }
                     withAnimation(NotchViewModel.openAnimation) {
@@ -119,14 +128,17 @@ struct NotchRootView: View {
                     // scale lets the animating notch clip reveal it from the
                     // cutout downward instead of popping it into the middle of
                     // an already-expanded panel.
-                    .transition(.identity)
+                    .transition(.asymmetric(
+                        insertion: .identity,
+                        removal: .opacity.animation(.easeOut(duration: 0.16))
+                    ))
             } else {
                 ClosedNotchView()
                     .frame(width: vm.closedSize.width, height: vm.closedSize.height)
                     // Let the enclosing shell carry the morph. Scaling this
                     // independent layer made the closed notch read as a second
                     // animation, disconnected from the expanding surface.
-                    .transition(.opacity)
+                    .transition(.opacity.animation(.easeInOut(duration: 0.16).delay(0.08)))
             }
         }
         // Do not accept the panel's always-large proposal while closed. This is

@@ -433,9 +433,19 @@ private struct MediaControlButton: View {
 
     @State private var hovering = false
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var skipCount = 0
+
+    private var isSkip: Bool { systemImage == "forward.fill" || systemImage == "backward.fill" }
+
     var body: some View {
-        Button(action: action) {
+        Button {
+            if isSkip && !reduceMotion { skipCount += 1 }
+            action()
+        } label: {
             Image(systemName: systemImage)
+                .modifier(SkipAnimation(enabled: isSkip && !reduceMotion,
+                                        backwards: systemImage == "backward.fill", trigger: skipCount))
                 .font(.system(size: size, weight: .semibold))
                 .foregroundStyle(.white.opacity(foregroundOpacity))
                 .frame(minWidth: toggle ? 26 : 24, minHeight: toggle ? 22 : 24)
@@ -449,6 +459,51 @@ private struct MediaControlButton: View {
     private var foregroundOpacity: Double {
         if toggle { return active ? 1 : (hovering ? 0.7 : 0.4) }
         return hovering ? 1 : 0.9
+    }
+}
+
+/// Keep the SF Symbol's layout and accessibility label while the two
+/// triangles trade places. The incoming and outgoing triangles stay anchored
+/// to the outside edges of the glyph.
+private struct SkipAnimation: ViewModifier {
+    let enabled: Bool
+    let backwards: Bool
+    let trigger: Int
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.keyframeAnimator(initialValue: CGFloat.zero, trigger: trigger) { image, progress in
+                if progress > 0 && progress != 1 {
+                    image.hidden().overlay {
+                        GeometryReader { geo in
+                            let step = geo.size.width / 2
+                            let fraction = min(progress, 1)
+                            let triangle = Image(systemName: "play.fill").resizable()
+                                .frame(width: step, height: geo.size.height)
+                            ZStack(alignment: .leading) {
+                                triangle.scaleEffect(fraction, anchor: .leading)
+                                    .opacity(fraction)
+                                triangle.offset(x: step * progress)
+                                triangle.scaleEffect(1 - fraction, anchor: .trailing)
+                                    .opacity(1 - fraction)
+                                    .offset(x: step)
+                            }
+                            .frame(width: geo.size.width, alignment: .leading)
+                            .scaleEffect(x: backwards ? -1 : 1, y: 1)
+                        }
+                        .accessibilityHidden(true)
+                    }
+                } else {
+                    image
+                }
+            } keyframes: { _ in
+                MoveKeyframe(0)
+                CubicKeyframe(1.065, duration: 0.29)
+                CubicKeyframe(1, duration: 0.26)
+            }
+        } else {
+            content
+        }
     }
 }
 

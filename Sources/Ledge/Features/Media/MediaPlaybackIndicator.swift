@@ -10,11 +10,8 @@ struct MediaAudioVisualizer: View {
     var barWidth: CGFloat = 2.5
     var spacing: CGFloat = 2.5
 
-    private static let speeds: [Double] = [3.1, 4.3, 2.7, 3.7, 4.9, 2.3]
-    private static let phases: [Double] = [0.0, 1.4, 2.6, 0.9, 1.9, 3.1]
-
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: !isPlaying)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isPlaying)) { timeline in
             bars(time: isPlaying ? timeline.date.timeIntervalSinceReferenceDate : nil)
         }
         .animation(.easeOut(duration: 0.3), value: isPlaying)
@@ -22,34 +19,38 @@ struct MediaAudioVisualizer: View {
 
     private func bars(time: TimeInterval?) -> some View {
         WaveformBars(
-            heights: (0..<barCount).map { barHeight(index: $0, time: time) },
+            heights: (0..<barCount).map { IslandWaveform.animatedHeight(index: $0, time: time, maximum: maxBarHeight) },
             maxHeight: maxBarHeight, barWidth: barWidth, spacing: spacing, tint: tint
         )
     }
+}
 
-    private func barHeight(index: Int, time: TimeInterval?) -> CGFloat {
-        guard let time else { return max(2.5, maxBarHeight * 0.22) }
-        let speed = Self.speeds[index % Self.speeds.count]
-        let phase = Self.phases[index % Self.phases.count]
-        let wave = (sin(time * speed + phase)
-                    + sin(time * speed * 1.7 + phase * 2.3)) / 2
-        let normalized = (wave + 1) / 2
-        return max(2.5, maxBarHeight * (0.25 + 0.75 * CGFloat(normalized)))
+/// Six capsules spanning 44 Retina pixels. Each fills 60% of its pitch.
+enum IslandWaveform {
+    static let bars = 6
+    static let width: CGFloat = 22
+    private static let pitch = width / (CGFloat(bars - 1) + 0.6)
+    static let barWidth = pitch * 0.6
+    static let spacing = pitch - barWidth
+
+    // Peak heights taper toward the edges, with the strongest response in
+    // the low mids. The gain adds a little lift to the measured envelope.
+    private static let peaks: [CGFloat] = [0.32, 0.52, 0.80, 0.66, 0.45, 0.36]
+
+    static func animatedHeight(index: Int, time: TimeInterval?, maximum: CGFloat) -> CGFloat {
+        guard let time else { return barWidth }
+        let phase = Double(index) * 1.3
+        let pulse = sin(time * 8.5 + phase) * 0.18 + sin(time * 16 - phase) * 0.12
+        let swell = sin(time * 3.1) * 0.1
+        return height(level: 0.59 + pulse + swell, index: index, maximum: maximum)
+    }
+
+    static func height(level: CGFloat, index: Int, maximum: CGFloat) -> CGFloat {
+        let response = pow(min(1, max(0, level)), 1.65)
+        return max(barWidth, maximum * peaks[index % bars] * response * 1.08)
     }
 }
 
-/// The waveform's bars everywhere in Ledge: thin and six across, as in the
-/// iPhone's Dynamic Island.
-enum IslandWaveform {
-    static let bars = 6
-    /// Whole device pixels at 2x, so every bar renders the same width.
-    static let barWidth: CGFloat = 1.5
-    static let spacing: CGFloat = 2
-}
-
-/// Draws waveform bars on the pixel grid. Laid out by SwiftUI, thin bars
-/// land on fractional positions and antialias to different widths, which
-/// reads as bars of varying thickness.
 /// Bar levels (0...1) to draw instead of the live ones, for still renders
 /// that should look mid-song. Nil in the running app.
 @MainActor
@@ -63,7 +64,6 @@ struct WaveformBars: View {
     let barWidth: CGFloat
     let spacing: CGFloat
     let tint: Color
-    @Environment(\.displayScale) private var scale
 
     var body: some View {
         let heights = WaveformFreeze.levels.map { levels in
@@ -72,20 +72,20 @@ struct WaveformBars: View {
         let count = CGFloat(heights.count)
         let width = count * barWidth + max(0, count - 1) * spacing
         Canvas { context, size in
-            let snap = { (value: CGFloat) in (value * scale).rounded() / scale }
-            let w = max(1 / scale, snap(barWidth))
+            // Keep fractional heights so both ends move smoothly around a fixed center.
+            let w = barWidth
             for (index, height) in heights.enumerated() {
-                let h = max(w, snap(min(height, size.height)))
+                let h = max(w, min(height, size.height))
                 let rect = CGRect(
-                    x: snap(CGFloat(index) * (barWidth + spacing)),
-                    y: snap((size.height - h) / 2),
+                    x: CGFloat(index) * (barWidth + spacing),
+                    y: (size.height - h) / 2,
                     width: w,
                     height: h
                 )
                 context.fill(Path(roundedRect: rect, cornerRadius: w / 2), with: .color(tint))
             }
         }
-        .frame(width: (width * scale).rounded(.up) / scale, height: maxHeight)
+        .frame(width: width, height: maxHeight)
         .modifier(PixelAligned())
     }
 }

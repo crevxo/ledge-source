@@ -20,6 +20,9 @@ final class SettingsStore: ObservableObject {
     }
 
     // MARK: General
+    @AppStorage("notch.menuBarReveal") var menuBarReveal: MenuBarRevealMode = .off {
+        willSet { objectWillChange.send() }
+    }
     @AppStorage("openOnHover") var openOnHover = true { willSet { objectWillChange.send() } }
     @AppStorage("hoverDelay") var hoverDelay = 0.1 { willSet { objectWillChange.send() } }
     /// Grace period after the pointer leaves the open notch before it closes.

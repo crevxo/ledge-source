@@ -14,8 +14,8 @@ enum ClosedMediaWingMetrics {
     static let artworkSize: CGFloat = 20
     static let artworkOuterInset: CGFloat = 12
     static let artworkInnerInset: CGFloat = 6
-    static let waveformWidth: CGFloat = 18
-    static let waveformInnerInset: CGFloat = 8
+    static let waveformWidth: CGFloat = IslandWaveform.width
+    static let waveformInnerInset: CGFloat = width - waveformWidth - waveformOuterInset
     static let waveformOuterInset: CGFloat = 12
 }
 
@@ -73,7 +73,7 @@ struct MediaClosedWingRight: View {
     @AppStorage("liveActivities.wingLiveLevels") private var liveLevels = false
 
     var body: some View {
-        // Only while actually playing — the paused stubs read as four mystery
+        // Only while actually playing — the paused stubs read as six mystery
         // dots in the closed bar (the artwork thumbnail already says "media").
         if manager.mediaEnabled,
            manager.showVisualizer,
@@ -107,7 +107,7 @@ struct MediaClosedWingRight: View {
                 }
             }
             // Give the waveform the same deliberate breathing room as the
-            // artwork; its bars are narrower, so it receives a fixed canvas
+            // artwork; reserve a fixed canvas
             // before the symmetrical wing insets are applied.
             .frame(width: ClosedMediaWingMetrics.waveformWidth,
                    height: 13,

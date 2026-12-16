@@ -3,9 +3,7 @@ import Combine
 import SwiftUI
 
 /// Borderless, non-activating panel that floats over the notch on every space,
-/// including over fullscreen apps. The window frame is always the full open
-/// size, pinned top-center; all open/close morphing happens inside SwiftUI.
-/// Transparent regions pass clicks through (NSHostingView hit-testing).
+/// including over fullscreen apps. Keep its footprint tight around the visible controls.
 final class NotchPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
@@ -24,10 +22,15 @@ final class NotchController: NSObject {
     private let screen: NSScreen
     private var clickOutsideMonitor: Any?
     private var gestureMonitor: Any?
+    private var revealMonitors: [Any] = []
+    private var reveal = MenuBarReveal()
+    private var revealCheck: Task<Void, Never>?
+    private var revealMode: MenuBarRevealMode = .off
     private var settingsCancellable: AnyCancellable?
-    private var stateCancellable: AnyCancellable?
+    private var collapseTask: Task<Void, Never>?
     private var playerSizeCancellable: AnyCancellable?
     private var wingWidthCancellable: AnyCancellable?
+    private var accessoryCancellable: AnyCancellable?
     private var lastWingWidth: CGFloat = 0
     private var lastGestureAt = Date.distantPast
 
@@ -72,6 +75,7 @@ final class NotchController: NSObject {
 
         applyFrame()
         panel.orderFrontRegardless()
+        configureReveal()
 
         // The open size is user-adjustable — keep the window frame in sync.
         // objectWillChange fires in willSet, so hop a runloop before reading.
@@ -81,6 +85,7 @@ final class NotchController: NSObject {
             .sink { [weak self] _ in
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
+                    self.configureReveal()
                     let size = self.viewModel.openSize
                     if size != self.lastAppliedOpenSize {
                         self.applyFrame()
@@ -102,31 +107,24 @@ final class NotchController: NSObject {
                 }
             }
 
-        // The open panel needs generous shadow room; the closed state must not
-        // leave a large invisible window across the menu bar.
-        stateCancellable = viewModel.$state
-            .dropFirst()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] state in
-                guard let self else { return }
-                if state == .open {
-                    // `@Published` emits from willSet: expand the containing
-                    // window first so the opening morph cannot clip. Force the
-                    // hosting view to adopt the new coordinate space while the
-                    // model still describes the closed notch; the subsequent
-                    // reveal then starts from the fixed screen centre instead
-                    // of the old window's off-centre local coordinate.
-                    self.applyFrame(for: .open)
-                    self.panel.contentView?.layoutSubtreeIfNeeded()
-                } else {
-                    // Let the shape finish collapsing before shrinking the
-                    // window around it.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-                        guard let self, self.viewModel.state == .closed else { return }
-                        self.applyFrame(for: .closed)
-                    }
+        // Hold the window at its open size while the SwiftUI surface closes.
+        // Wing, accessory and player measurements can all arrive mid-morph.
+        viewModel.onStateChange = { [weak self] state in
+            guard let self else { return }
+            self.collapseTask?.cancel()
+            self.collapseTask = nil
+            if state == .open {
+                self.applyFrame(for: .open)
+                self.panel.contentView?.layoutSubtreeIfNeeded()
+            } else {
+                self.collapseTask = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(NotchViewModel.closeDuration + 0.05))
+                    guard !Task.isCancelled, let self, self.viewModel.state == .closed else { return }
+                    self.collapseTask = nil
+                    self.applyFrame(for: .closed)
                 }
             }
+        }
 
         clickOutsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             // Global monitor handlers run on the main thread. Avoid allocating
@@ -165,12 +163,130 @@ final class NotchController: NSObject {
                 }
             }
 
+        // Reserve the extra window area only while an accessory needs it.
+        let island = IslandCoordinator.shared
+        accessoryCancellable = island.$activities.map { $0.count > 1 }
+            .combineLatest(island.$alert.map { $0 != nil })
+            .removeDuplicates { $0 == $1 }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] secondary, alert in
+                DispatchQueue.main.asyncAfter(deadline: .now() + (secondary || alert ? 0 : 0.4)) { [weak self] in
+                    guard let self, self.viewModel.state == .closed else { return }
+                    self.applyFrame(for: .closed)
+                }
+            }
+
         gestureMonitor = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
             MainActor.assumeIsolated { self?.handleScrollGesture(event) }
         }
     }
 
+    private func configureReveal() {
+        let mode = viewModel.settings.menuBarReveal
+        guard mode != revealMode || revealMonitors.isEmpty else { return }
+        revealMode = mode
+        reveal = MenuBarReveal()
+        // The pointer is tracked in every mode: besides the menu bar reveal it
+        // decides whether the window takes clicks at all.
+        guard revealMonitors.isEmpty else { updateReveal(); return }
+        let events: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .flagsChanged]
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: events, handler: { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateReveal() }
+        }) { revealMonitors.append(global) }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: events, handler: { [weak self] event in
+            MainActor.assumeIsolated { self?.updateReveal() }
+            return event
+        }) { revealMonitors.append(local) }
+        updateReveal()
+    }
+
+    private func updateReveal() {
+        updateReveal(at: NSEvent.mouseLocation, option: NSEvent.modifierFlags.contains(.option))
+    }
+
+    /// The part of the screen Ledge actually draws, in screen coordinates. The
+    /// window is larger than this (shadow room around the open player, space
+    /// for a pill under the closed notch), and that empty area must never take
+    /// a click meant for the app underneath, such as a browser tab.
+    var interactiveRect: CGRect {
+        let vm = viewModel
+        let screen = vm.geometry.screenFrame
+        let island = IslandCoordinator.shared
+        // Still open, or closing: the player's area until the window shrinks.
+        if vm.state == .open || collapseTask != nil {
+            let width = max(vm.openSize.width, vm.closedSize.width)
+            return CGRect(x: screen.midX - width / 2, y: screen.maxY - vm.openSize.height,
+                          width: width, height: vm.openSize.height).insetBy(dx: -4, dy: -4)
+        }
+        // An alert pill under the notch, or a bubble beside it, uses the window.
+        if island.alert != nil || island.secondary != nil {
+            return panel.frame
+        }
+        let size = vm.closedSize
+        return CGRect(x: screen.midX - size.width / 2, y: screen.maxY - size.height,
+                      width: size.width, height: size.height).insetBy(dx: -4, dy: -4)
+    }
+
+    func updateReveal(at point: CGPoint, option: Bool) {
+        let vm = viewModel
+        let bar = vm.geometry.menuBarFrame
+        let width = point.y >= bar.minY ? (vm.state == .open ? vm.openSize.width : vm.closedSize.width) : 0
+        reveal.update(mode: revealMode, point: point, option: option,
+                      bar: bar, cutoutWidth: vm.geometry.notchSize.width, surfaceWidth: width)
+        let outside = abs(point.x - bar.midX) > width / 2
+        let bubbleVisible = vm.state == .closed && IslandCoordinator.shared.secondary != nil
+            && IslandCoordinator.shared.alert == nil && point.x > bar.midX
+        let padding = outside && !bubbleVisible && point.y >= bar.minY && point.y <= bar.maxY
+            && point.x >= panel.frame.minX && point.x <= panel.frame.maxX
+        let empty = !interactiveRect.contains(point)
+        setRevealedSide(reveal.side, passThrough: padding || empty)
+    }
+
+    private func setRevealedSide(_ side: MenuBarSide?, passThrough: Bool = false) {
+        let ignore = side != nil || passThrough
+        guard side != viewModel.revealedSide || panel.ignoresMouseEvents != ignore else { return }
+        if viewModel.revealedSide != side { viewModel.revealedSide = side }
+        // A visual mask alone doesn't reliably pass clicks through an NSPanel.
+        panel.ignoresMouseEvents = ignore
+        revealCheck?.cancel()
+        revealCheck = nil
+        guard ignore else {
+            // Hover tracking resumes with the next move; report this one now so
+            // entering the notch straight from another app still hover-opens.
+            let screen = viewModel.geometry.screenFrame
+            let size = viewModel.closedSize
+            let notch = CGRect(x: screen.midX - size.width / 2, y: screen.maxY - size.height,
+                               width: size.width, height: size.height)
+            if viewModel.state == .closed, notch.contains(NSEvent.mouseLocation) {
+                viewModel.hoverChanged(true)
+            }
+            return
+        }
+        // The window no longer sees the pointer, so SwiftUI may never report
+        // the exit. Report it here; the open notch re-checks the real position
+        // before closing.
+        if viewModel.state == .open { viewModel.mouseExitedOpenNotch() } else { viewModel.hoverChanged(false) }
+        // While a menu bar side is revealed we may miss a modifier release.
+        // Never leave the panel unresponsive. Plain pass-through needs no
+        // polling: the global monitor sees every move outside the window.
+        guard side != nil else { return }
+        revealCheck = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(70))
+                guard !Task.isCancelled, let self else { return }
+                self.updateReveal()
+            }
+        }
+    }
+
+    private func removeRevealMonitors() {
+        revealMonitors.forEach { NSEvent.removeMonitor($0) }
+        revealMonitors.removeAll()
+    }
+
     deinit {
+        revealCheck?.cancel()
+        revealMonitors.forEach { NSEvent.removeMonitor($0) }
         if let monitor = clickOutsideMonitor {
             NSEvent.removeMonitor(monitor)
         }
@@ -198,12 +314,17 @@ final class NotchController: NSObject {
     }
 
     func tearDown() {
+        collapseTask?.cancel()
+        viewModel.onStateChange = nil
+        revealCheck?.cancel()
+        removeRevealMonitors()
         if let monitor = clickOutsideMonitor { NSEvent.removeMonitor(monitor); clickOutsideMonitor = nil }
         if let monitor = gestureMonitor { NSEvent.removeMonitor(monitor); gestureMonitor = nil }
         panel.orderOut(nil)
     }
 
     private func handleScrollGesture(_ event: NSEvent) {
+        guard viewModel.revealedSide == nil else { return }
         let settings = viewModel.settings
         guard settings.allowGestures, settings.openCloseGestures || settings.mediaGestures else { return }
         // Reject the overwhelmingly common case — a scroll that is too small to
@@ -235,6 +356,7 @@ final class NotchController: NSObject {
     private var lastAppliedOpenSize: CGSize = .zero
 
     private func applyFrame(for state: NotchState? = nil) {
+        guard collapseTask == nil else { return }
         let geometry = viewModel.geometry
         let openSize = viewModel.openSize
         let topMargin = geometry.topEdgeRenderMargin
@@ -242,12 +364,13 @@ final class NotchController: NSObject {
         let isOpen = (state ?? viewModel.state) == .open
         // Room on both sides for the minimal bubble that can sit beside the
         // island. The window is centred, so reserving one side means both.
-        let bubbleReserve = IslandMetrics.bubbleGap + geometry.notchSize.height
+        let island = IslandCoordinator.shared
+        let bubbleReserve = island.secondary == nil ? 0 : IslandMetrics.bubbleGap + geometry.notchSize.height
+        let pillWidth: CGFloat = island.alert != nil && viewModel.settings.alertStyle == .pill ? 360 : 0
         let visibleSize = CGSize(
             width: isOpen
                 ? max(openSize.width, viewModel.closedSize.width) + framePadding * 2
-                // At least wide enough for the song-change pill below the notch.
-                : max(viewModel.closedSize.width + bubbleReserve * 2 + 24, 360),
+                : max(viewModel.closedSize.width + bubbleReserve * 2 + 12, pillWidth),
             height: isOpen
                 ? openSize.height + framePadding
                 // Tall enough for the song-change pill plus its 6 pt gap.

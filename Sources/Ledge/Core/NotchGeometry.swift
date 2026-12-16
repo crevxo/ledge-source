@@ -8,6 +8,14 @@ struct NotchGeometry: Equatable {
     /// Whether the screen has a real hardware notch.
     var hasHardwareNotch: Bool
 
+    var menuBarHeight: CGFloat = 0
+
+    var menuBarFrame: CGRect {
+        let height = max(menuBarHeight, notchSize.height)
+        return CGRect(x: screenFrame.minX, y: screenFrame.maxY - height,
+                      width: screenFrame.width, height: height)
+    }
+
     /// Offscreen room above a physical display for the antialiased top edge.
     /// The visible notch still begins exactly at `screenFrame.maxY`; this only
     /// prevents the window boundary from flattening the first curved pixels.
@@ -47,7 +55,8 @@ struct NotchGeometry: Equatable {
             return NotchGeometry(
                 screenFrame: frame,
                 notchSize: CGSize(width: width, height: height),
-                hasHardwareNotch: true
+                hasHardwareNotch: true,
+                menuBarHeight: max(menuBarHeight, topInset.rounded(.up))
             )
         }
         // No hardware notch (external display / older Mac): simulate one sized to the menu bar.
@@ -56,7 +65,8 @@ struct NotchGeometry: Equatable {
         return NotchGeometry(
             screenFrame: frame,
             notchSize: CGSize(width: 196, height: height),
-            hasHardwareNotch: false
+            hasHardwareNotch: false,
+            menuBarHeight: height
         )
     }
 

@@ -52,6 +52,18 @@ struct GeneralSettingsView: View {
                     .resettable($settings.openCloseGestures, to: true)
                 Toggle("Swipe to change tracks", isOn: $settings.mediaGestures)
                     .resettable($settings.mediaGestures, to: true)
+                Picker("Reveal menu icons", selection: $settings.menuBarReveal) {
+                    Text("Off").tag(MenuBarRevealMode.off)
+                    Text("Smart Reveal").tag(MenuBarRevealMode.smart)
+                    Text("Hold Option").tag(MenuBarRevealMode.option)
+                }
+                .resettable($settings.menuBarReveal, to: .off)
+                if settings.menuBarReveal != .off {
+                    Text(settings.menuBarReveal == .smart
+                         ? "Move along the menu bar toward the notch to reveal icons on that side. Approach from below to use Ledge."
+                         : "Hold Option over either side of the notch to reach menu icons behind Ledge.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 LabeledContent("Shortcut", value: "⌥⌘N")
             }
 

@@ -22,6 +22,7 @@ final class NotchViewModel: ObservableObject {
     /// not change shape under the pointer if the activities reorder.
     @Published private(set) var expanded: ExpandedContent = .media
     @Published var geometry: NotchGeometry
+    @Published var revealedSide: MenuBarSide?
     @Published var isHoveringClosedNotch = false
     /// Pin/lock: while true the open notch never auto-closes.
     @Published var isPinned = false
@@ -115,7 +116,8 @@ final class NotchViewModel: ObservableObject {
 
     // The iPhone island's expand and collapse curves (islandcn), run about 25% faster.
     static let openAnimation = Animation.spring(response: 0.39, dampingFraction: 0.824)
-    static let closeAnimation = Animation.spring(response: 0.36, dampingFraction: 0.894)
+    static let closeDuration = 0.32
+    static let closeAnimation = Animation.timingCurve(0.22, 0.04, 0.18, 1, duration: closeDuration)
 
     func openAirPodsHelp() {
         guard BannerRequestWatcher.shared.request == nil else { return }
@@ -225,6 +227,7 @@ final class NotchViewModel: ObservableObject {
     }
 
     func hoverChanged(_ hovering: Bool) {
+        let hovering = hovering && revealedSide == nil
         isHoveringClosedNotch = hovering
         guard settings.openOnHover else { return }
         if hovering {
@@ -246,7 +249,7 @@ final class NotchViewModel: ObservableObject {
                 // SwiftUI can miss an exit while the closed shape is morphing.
                 // Never commit a delayed hover-open after the pointer has
                 // physically left the notch.
-                guard self.pointerIsInsideClosedNotch else { return }
+                guard self.revealedSide == nil, self.pointerIsInsideClosedNotch else { return }
                 self.open()
             }
         } else {

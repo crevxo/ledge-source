@@ -65,7 +65,7 @@ private enum Spectrum {
     /// silence however far the window has drifted.
     static let gateDB: Float = -72
 
-    static let attack: Float = 0.9
+    static let attack: Float = 0.43
     static let release: [Float] = (0..<bandCount).map { index in
         let position = Float(index) / Float(max(1, bandCount - 1))
         return 0.14 + 0.16 * position
@@ -737,7 +737,7 @@ struct RealAudioWaveform: View {
     }
 
     private func height(for index: Int, at date: Date) -> CGFloat {
-        let idle = max(2.5, maxBarHeight * 0.16)
+        let idle = barWidth
         guard isPlaying else { return idle }
 
         if realAudioEnabled {
@@ -752,14 +752,15 @@ struct RealAudioWaveform: View {
                 // waveform is owed flat bars, not an invented one.
                 return idle
             }
-            return max(2.5, maxBarHeight * CGFloat(bandAverage(for: index)))
+            let level = CGFloat(bandAverage(for: index))
+            return IslandWaveform.height(level: level,
+                                         index: index, maximum: maxBarHeight)
         }
 
         // The animated style, chosen deliberately in settings — unless the
         // position says the track is stalled, in which case animating is a lie.
         guard !isStalled else { return idle }
-        let time = date.timeIntervalSinceReferenceDate
-        let wave = (sin(time * (2.7 + Double(index) * 0.37) + Double(index) * 1.3) + 1) / 2
-        return max(2.5, maxBarHeight * CGFloat(0.2 + wave * 0.8))
+        return IslandWaveform.animatedHeight(index: index, time: date.timeIntervalSinceReferenceDate,
+                                             maximum: maxBarHeight)
     }
 }
