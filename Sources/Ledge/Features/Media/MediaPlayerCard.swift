@@ -68,10 +68,15 @@ struct MediaPlayerCard: View {
     }
 
     private func header(_ playback: MediaPlaybackState) -> some View {
-        HStack(alignment: .center, spacing: LyricLayout.gap) {
+        let lines = lyrics.lyricsEnabled && !LyricsManager.hiddenForRender ? lyrics.lines : []
+        // With lyrics the column is as tall as the cover, so the title's capitals
+        // line up with the cover's top edge. The offset is the space between the
+        // title's frame and its capitals, from the font's own metrics; it moves
+        // only the drawing, not the layout.
+        return HStack(alignment: lines.isEmpty ? .center : .top, spacing: LyricLayout.gap) {
             artwork(playback, size: LyricLayout.coverSize)
-            PlayerTrackInfo(playback: playback,
-                            lines: lyrics.lyricsEnabled && !LyricsManager.hiddenForRender ? lyrics.lines : [])
+            PlayerTrackInfo(playback: playback, lines: lines)
+                .offset(y: lines.isEmpty ? 0 : -PlayerTrackInfo.titleCapInset + 1.5)
             if manager.showVisualizer {
                 RealAudioWaveform(
                     isPlaying: playback.isPlaying,
@@ -82,6 +87,7 @@ struct MediaPlayerCard: View {
                     barWidth: IslandWaveform.barWidth,
                     spacing: IslandWaveform.spacing
                 )
+                .frame(height: LyricLayout.coverSize)
             }
         }
     }
@@ -319,6 +325,18 @@ struct LyricViewport: View {
 /// The header centers this whole column beside the artwork. Reserve the
 /// lyric area for a synced track, even before its first timestamp.
 struct PlayerTrackInfo: View {
+    static let titleSize: CGFloat = 15
+    static let titleHeight: CGFloat = 19
+
+    /// Distance from the top of the title's frame to the top of its capitals.
+    /// The line is centred vertically in its frame, so: half the spare height,
+    /// plus the ascender, minus the cap height.
+    static let titleCapInset: CGFloat = {
+        let font = NSFont.systemFont(ofSize: titleSize, weight: .semibold)
+        let line = font.ascender - font.descender
+        return (titleHeight - line) / 2 + font.ascender - font.capHeight
+    }()
+
     let playback: MediaPlaybackState
     let lines: [TimedLyricLine]
 
@@ -327,9 +345,9 @@ struct PlayerTrackInfo: View {
         VStack(alignment: .leading, spacing: 1) {
             MediaMarqueeText(
                 text: playback.title.isEmpty ? "Unknown title" : playback.title,
-                font: .system(size: 15, weight: .semibold),
+                font: .system(size: Self.titleSize, weight: .semibold),
                 color: .white,
-                height: 19
+                height: Self.titleHeight
             )
             if !detail.isEmpty {
                 MediaMarqueeText(

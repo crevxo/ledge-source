@@ -42,6 +42,8 @@ final class SettingsStore: ObservableObject {
     @AppStorage("showBorderGlow") var showBorderGlow = false { willSet { objectWillChange.send() } }
     /// "black" | "gradient" | "artwork"
     @AppStorage("appearance.backgroundStyle") var backgroundStyle = "black" { willSet { objectWillChange.send() } }
+    /// How the artwork colour fills the open notch: "gradient" (black at the top) or "solid".
+    @AppStorage("appearance.artworkFill") var artworkFill = "gradient" { willSet { objectWillChange.send() } }
     @AppStorage("appearance.gradientStartHex") var gradientStartHex = "#101018" { willSet { objectWillChange.send() } }
     @AppStorage("appearance.gradientEndHex") var gradientEndHex = "#000000" { willSet { objectWillChange.send() } }
     @AppStorage("appearance.accentHex") var accentHex = "#6474F0" { willSet { objectWillChange.send() } }

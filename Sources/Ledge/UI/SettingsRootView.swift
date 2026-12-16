@@ -62,6 +62,13 @@ struct GeneralSettingsView: View {
                     Text("Artwork tint").tag("artwork")
                 }
                 .resettable($settings.backgroundStyle, to: "black")
+                if settings.backgroundStyle == "artwork" {
+                    Picker("Artwork fill", selection: $settings.artworkFill) {
+                        Text("Gradient").tag("gradient")
+                        Text("Solid").tag("solid")
+                    }
+                    .resettable($settings.artworkFill, to: "gradient")
+                }
                 if settings.backgroundStyle == "gradient" {
                     ColorPicker("Gradient top", selection: colorBinding($settings.gradientStartHex), supportsOpacity: false)
                         .resettable($settings.gradientStartHex, to: "#101018")

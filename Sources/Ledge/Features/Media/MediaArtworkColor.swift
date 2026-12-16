@@ -8,10 +8,8 @@ enum MediaArtworkColor {
         colors(for: image).tint
     }
 
-    /// A deep, muted version of the cover's dominant colour, for filling the
-    /// open notch. `tint(for:)` is tuned to glow as text on black and reads as
-    /// neon when spread over a whole surface, so this one is darkened instead.
-    /// Nil for grayscale covers, which would only make a muddy grey.
+    /// The cover's average colour, slightly darkened, for filling the open notch.
+    /// Nil only when there is no artwork.
     static func backgroundTint(for image: NSImage?) -> Color? {
         colors(for: image).background
     }
@@ -39,12 +37,9 @@ enum MediaArtworkColor {
             ))
         }
 
-        let background: Color? = s < 0.12 ? nil : Color(nsColor: NSColor(
-            hue: h,
-            saturation: min(max(s, 0.4), 0.75),
-            brightness: min(max(b * 0.58, 0.26), 0.40),
-            alpha: 1
-        ))
+        // The cover's own average colour, same hue and saturation, a touch darker
+        // so it sits behind white text.
+        let background: Color? = Color(nsColor: NSColor(hue: h, saturation: s, brightness: b * 0.85, alpha: 1))
         return (tint, background)
     }
 

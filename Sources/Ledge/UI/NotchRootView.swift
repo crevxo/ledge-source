@@ -232,9 +232,7 @@ private struct NotchSurfaceBackground: View {
             .shadow(color: .black.opacity(isOpen ? 0.6 : 0), radius: 14, y: 6)
     }
 
-    /// Black at the top, where the open notch meets the hardware cutout, rising
-    /// into the cover's colour toward the bottom, with a soft bloom behind the
-    /// artwork on the left. Each colour is its own layer, keyed by `id`, so a
+    /// The cover's colour behind the open player. Each colour is its own layer, keyed by `id`, so a
     /// track change cross-fades two layers instead of relying on SwiftUI to
     /// interpolate gradient colours, which it doesn't do reliably in a fill.
     private var artworkGlow: some View {
@@ -250,16 +248,22 @@ private struct NotchSurfaceBackground: View {
         .allowsHitTesting(false)
     }
 
+    /// The cover's colour, either rising from black at the top (default) or as
+    /// one solid fill. Nothing else is layered over it, so it stays true to the art.
     private func glowLayer(_ tint: Color) -> some View {
-        ZStack {
-            shape.fill(LinearGradient(
-                stops: [.init(color: .clear, location: 0.0),
-                        .init(color: tint.opacity(0.55), location: 0.55),
-                        .init(color: tint, location: 1.0)],
-                startPoint: .top, endPoint: .bottom))
-            shape.fill(RadialGradient(
-                colors: [tint.opacity(0.7), .clear],
-                center: UnitPoint(x: 0.18, y: 0.7), startRadius: 0, endRadius: 260))
+        Group {
+            if settings.artworkFill == "solid" {
+                shape.fill(tint)
+            } else {
+                shape.fill(LinearGradient(
+                    // Stays black across the strip beside the camera housing,
+                    // then eases in, so the top blends into the hardware notch.
+                    stops: [.init(color: tint.opacity(0), location: 0.0),
+                            .init(color: tint.opacity(0), location: 0.14),
+                            .init(color: tint.opacity(0.35), location: 0.45),
+                            .init(color: tint, location: 1.0)],
+                    startPoint: .top, endPoint: .bottom))
+            }
         }
     }
 }
