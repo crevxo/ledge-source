@@ -91,6 +91,7 @@ final class NotchController: NSObject {
         let lyrics = LyricsManager.shared
         lyricsCancellable = lyrics.$lines.map { _ in () }
             .merge(with: lyrics.objectWillChange.map { _ in () })
+            .merge(with: PlayerMeasure.shared.$contentHeight.removeDuplicates().map { _ in () })
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in
                 DispatchQueue.main.async { [weak self] in

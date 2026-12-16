@@ -60,6 +60,14 @@ struct MediaPlayerCard: View {
                     .padding(.top, 16)
             }
         }
+        // The player's real height, at its natural size, so the island can
+        // always fit it: wrapped lyrics then push the progress row down
+        // instead of running into it.
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            if !LyricsManager.hiddenForRender { PlayerMeasure.shared.contentHeight = height }
+        }
+        .onDisappear { PlayerMeasure.shared.contentHeight = 0 }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -282,6 +290,13 @@ private struct MediaVolumeBar: View {
 // MARK: - Lyric line
 
 /// The current synced lyric as one line, in the artist's slot.
+/// The full player's laid-out height, reported by the card itself.
+@MainActor
+final class PlayerMeasure: ObservableObject {
+    static let shared = PlayerMeasure()
+    @Published var contentHeight: CGFloat = 0
+}
+
 /// The cover and the text beside it. The cover is as tall as that text, so
 /// when lyrics wrap it grows with them rather than sitting small beside a
 /// tall block, and the island grows by the same amount.

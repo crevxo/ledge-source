@@ -50,11 +50,14 @@ final class NotchViewModel: ObservableObject {
                       height: max(180, settings.openHeight) + extraHeight + lyricExtraHeight(width: width))
     }
 
-    /// The cover grows with lyrics that wrap (never cut off), and the
-    /// player by the same amount; its height setting assumes the base cover.
+    /// Never shorter than the player as actually laid out, so wrapped
+    /// lyrics or a grown cover always fit with the usual margins.
     private func lyricExtraHeight(width: CGFloat) -> CGFloat {
-        let header = width - 2 * IslandLayout.sideInset - LyricLayout.waveformWidth
-        return LyricLayout.cover(width: header) - LyricLayout.baseCover
+        let measured = PlayerMeasure.shared.contentHeight
+        guard measured > 0, expanded == .media else { return 0 }
+        let needed = IslandLayout.height(content: measured, notch: geometry.notchSize.height)
+        let base = max(180, settings.openHeight) + (settings.playerVolume ? SettingsStore.volumeRowHeight : 0)
+        return max(0, ceil(needed - base))
     }
 
     /// A little larger on larger screens: the square root of how much wider
