@@ -42,7 +42,7 @@ enum MediaArtworkColor {
         let background: Color? = s < 0.12 ? nil : Color(nsColor: NSColor(
             hue: h,
             saturation: min(max(s, 0.4), 0.75),
-            brightness: min(max(b * 0.5, 0.22), 0.34),
+            brightness: min(max(b * 0.58, 0.26), 0.40),
             alpha: 1
         ))
         return (tint, background)
