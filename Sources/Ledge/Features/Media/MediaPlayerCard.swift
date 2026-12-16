@@ -52,9 +52,9 @@ struct MediaPlayerCard: View {
                 }
             )
             .id([playback.bundleIdentifier ?? "", playback.trackIdentity])
-            .padding(.top, 11)
+            .padding(.top, 10)
             transportRow(playback)
-                .padding(.top, 10)
+                .padding(.top, 9)
             if settings.playerVolume {
                 volumeRow
                     .padding(.top, 16)
@@ -292,9 +292,9 @@ enum LyricLayout {
     static let textAbove: CGFloat = 19 + 1 + 17 + 1 + 3
     /// The player's height setting is laid out around a cover this size, so
     /// only lyrics that wrap past it make the island taller.
-    static let baseCover: CGFloat = 80
-    static let minCover: CGFloat = 80
-    static let maxCover: CGFloat = 100
+    static let baseCover: CGFloat = 86
+    static let minCover: CGFloat = 86
+    static let maxCover: CGFloat = 106
     static let gap: CGFloat = 12
 
     /// Cover size for a header `width` wide (cover, gap and text column;
