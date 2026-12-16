@@ -26,6 +26,7 @@ final class NotchController: NSObject {
     private var gestureMonitor: Any?
     private var settingsCancellable: AnyCancellable?
     private var stateCancellable: AnyCancellable?
+    private var lyricsCancellable: AnyCancellable?
     private var wingWidthCancellable: AnyCancellable?
     private var lastWingWidth: CGFloat = 0
     private var lastGestureAt = Date.distantPast
@@ -81,6 +82,22 @@ final class NotchController: NSObject {
                     guard let self else { return }
                     let size = self.viewModel.openSize
                     if size != self.lastAppliedOpenSize {
+                        self.applyFrame()
+                    }
+                }
+            }
+
+        // A new song's lyrics can need more room (lyrics are never cut off).
+        let lyrics = LyricsManager.shared
+        lyricsCancellable = lyrics.$lines.map { _ in () }
+            .merge(with: lyrics.objectWillChange.map { _ in () })
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    let size = self.viewModel.openSize
+                    if size != self.lastAppliedOpenSize {
+                        self.viewModel.objectWillChange.send()
                         self.applyFrame()
                     }
                 }

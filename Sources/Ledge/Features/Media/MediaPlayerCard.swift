@@ -7,7 +7,7 @@ struct MediaPlayerCard: View {
     @ObservedObject private var lyrics = LyricsManager.shared
     @ObservedObject private var settings = SettingsStore.shared
 
-    var artworkSize: CGFloat = 64
+    var artworkSize: CGFloat = LyricLayout.artworkSize
 
     var body: some View {
         Group {
@@ -281,6 +281,30 @@ private struct MediaVolumeBar: View {
 // MARK: - Lyric line
 
 /// The current synced lyric as one line, in the artist's slot.
+/// What the lyric line needs, so the island can make room for it.
+enum LyricLayout {
+    static let fontSize: CGFloat = 13.5
+    /// Title (19) and subtitle (17), 1 pt apart, then 3 pt above the lyric.
+    static let textAbove: CGFloat = 19 + 1 + 17 + 1 + 3
+    static let artworkSize: CGFloat = 64
+
+    /// Height the header gains beyond the cover's, when the longest of
+    /// `lines` is laid out `width` wide.
+    static func extraHeight(lines: [String], width: CGFloat) -> CGFloat {
+        guard width > 40 else { return 0 }
+        let font = NSFont.systemFont(ofSize: fontSize, weight: .medium)
+        let lineHeight = ceil(NSLayoutManager().defaultLineHeight(for: font))
+        let tallest = lines.map { line -> CGFloat in
+            let bounds = (line as NSString).boundingRect(
+                with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: [.font: font])
+            return max(17, ceil(bounds.height / lineHeight) * lineHeight)
+        }.max() ?? 17
+        return max(0, textAbove + tallest - artworkSize)
+    }
+}
+
 private struct LyricLine: View {
     let playback: MediaPlaybackState
     let fallback: String
@@ -291,13 +315,14 @@ private struct LyricLine: View {
             let elapsed = playback.extrapolatedElapsed(at: context.date)
             let index = manager.lines.lastIndex(where: { $0.time <= elapsed })
             let text = index.flatMap { manager.lines.indices.contains($0) ? manager.lines[$0].text : nil } ?? ""
+            // Never cut off: a long line wraps, and the island is sized for
+            // the song's longest one (NotchViewModel.lyricExtraHeight).
             Text(text.isEmpty ? fallback : text)
-                .font(.system(size: 13.5, weight: text.isEmpty ? .regular : .medium))
+                .font(.system(size: LyricLayout.fontSize, weight: text.isEmpty ? .regular : .medium))
                 .foregroundStyle(.white.opacity(text.isEmpty ? 0.5 : 0.85))
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(height: 17)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 17, alignment: .topLeading)
         }
     }
 }
