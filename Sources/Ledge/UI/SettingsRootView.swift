@@ -80,7 +80,7 @@ struct GeneralSettingsView: View {
                 numberSlider("Player width", $settings.openWidth, range: 340...1000,
                              step: 10, defaultValue: 360, format: "%.0f")
                 numberSlider("Player height", $settings.openHeight, range: 180...450,
-                             step: 10, defaultValue: 197, format: "%.0f")
+                             step: 10, defaultValue: 200, format: "%.0f")
             }
 
             Section("Displays") {
