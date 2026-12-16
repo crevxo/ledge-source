@@ -184,6 +184,8 @@ struct NotchRootView: View {
         }
         .contextMenu {
             Button(vm.state == .open ? "Close Ledge" : "Open Ledge") { vm.toggle() }
+            Button("AirPods controls…") { vm.openAirPodsHelp() }
+                .disabled(vm.expanded == .request && vm.state == .open)
             Button("Settings…") {
                 NotificationCenter.default.post(name: .ledgeOpenSettings, object: nil)
             }

@@ -48,9 +48,8 @@ final class SettingsStore: ObservableObject {
     @AppStorage("appearance.openWidth") var openWidth = 360.0 { willSet { objectWillChange.send() } }
     @AppStorage("appearance.openHeight") var openHeight = 200.0 { willSet { objectWillChange.send() } }
 
-    /// The player is as minimal as the iPhone's island by default; these add
-    /// Ledge's extra controls back.
-    @AppStorage("player.shuffleRepeat") var playerShuffleRepeat = false { willSet { objectWillChange.send() } }
+    /// Show playback modes by default. The separate volume row is optional.
+    @AppStorage("player.shuffleRepeat") var playerShuffleRepeat = true { willSet { objectWillChange.send() } }
     @AppStorage("player.volume") var playerVolume = false { willSet { objectWillChange.send() } }
     /// Extra height the volume row needs, added to the player's own height.
     static let volumeRowHeight: CGFloat = 30
@@ -73,7 +72,7 @@ final class SettingsStore: ObservableObject {
     @AppStorage("systemEvents.bluetoothLiveActivity") var bluetoothLiveActivity = false { willSet { objectWillChange.send() } }
     /// Show the volume HUD for changes made by other apps, AirPods or the menu bar.
     @AppStorage("hud.showOnExternalChange") var showHUDOnExternalChange = true { willSet { objectWillChange.send() } }
-    /// An app recording from the microphone or camera, with elapsed time.
+    @AppStorage("island.airPodsControlAlerts") var airPodsControlAlerts = true { willSet { objectWillChange.send() } }
     /// Downloads, AirDrops and Finder copies arriving in Downloads.
     @AppStorage("island.transfers") var transferActivity = true { willSet { objectWillChange.send() } }
     @AppStorage("island.capsLock") var capsLockAlerts = true { willSet { objectWillChange.send() } }

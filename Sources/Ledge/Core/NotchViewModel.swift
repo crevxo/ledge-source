@@ -9,6 +9,7 @@ enum NotchState: Equatable {
 /// What the notch opens into. Like the Dynamic Island's expanded
 /// presentation, it belongs to whichever activity holds the wings.
 enum ExpandedContent: Equatable {
+    case airPodsHelp
     case media
     case transfers
     case request
@@ -30,6 +31,9 @@ final class NotchViewModel: ObservableObject {
     /// Size of the expanded notch content. The player's size is set in Settings.
     var openSize: CGSize {
         switch expanded {
+        case .airPodsHelp:
+            return CGSize(width: max(382, islandWidth),
+                          height: IslandLayout.height(content: 166, notch: geometry.notchSize.height))
         case .media: break
         // Same width as the player, so every activity is one island size.
         case .transfers:
@@ -47,12 +51,11 @@ final class NotchViewModel: ObservableObject {
         let extraWidth: CGFloat = settings.playerShuffleRepeat ? 40 : 0
         let width = islandWidth + extraWidth
         return CGSize(width: width,
-                      height: max(180, settings.openHeight) + extraHeight + lyricExtraHeight(width: width))
+                      height: max(180, settings.openHeight) + extraHeight + playerExtraHeight)
     }
 
-    /// Never shorter than the player as actually laid out, so wrapped
-    /// lyrics or a grown cover always fit with the usual margins.
-    private func lyricExtraHeight(width: CGFloat) -> CGFloat {
+    /// Leave room for all enabled controls at the user's chosen size.
+    private var playerExtraHeight: CGFloat {
         let measured = PlayerMeasure.shared.contentHeight
         guard measured > 0, expanded == .media else { return 0 }
         let needed = IslandLayout.height(content: measured, notch: geometry.notchSize.height)
@@ -114,16 +117,31 @@ final class NotchViewModel: ObservableObject {
     static let openAnimation = Animation.spring(response: 0.39, dampingFraction: 0.824)
     static let closeAnimation = Animation.spring(response: 0.36, dampingFraction: 0.894)
 
+    func openAirPodsHelp() {
+        guard BannerRequestWatcher.shared.request == nil else { return }
+        if state == .open {
+            expanded = .airPodsHelp
+        } else {
+            open(showHelp: true)
+        }
+    }
+
     func open() {
+        open(showHelp: IslandCoordinator.shared.presentation == .alert(.airPodsControls))
+    }
+
+    private func open(showHelp: Bool) {
         closeTask?.cancel()
         guard state != .open else { return }
         if BannerRequestWatcher.shared.request != nil {
             expanded = .request
+        } else if showHelp {
+            expanded = .airPodsHelp
         } else {
             switch IslandCoordinator.shared.primary {
-        case .transfers?: expanded = .transfers
-        default: expanded = .media
-        }
+            case .transfers?: expanded = .transfers
+            default: expanded = .media
+            }
         }
         // The containing NSPanel must widen before the surface can animate.
         // Animating this state mutation also animates the hosting view's local

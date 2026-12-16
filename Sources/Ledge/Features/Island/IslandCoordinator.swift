@@ -26,6 +26,7 @@ enum IslandActivity: Equatable, Identifiable {
 
 /// Something that takes the island over briefly and then gives it back.
 enum IslandAlert: Equatable {
+    case airPodsControls
     case trackChange
     case battery(BatteryEvent)
     case bluetooth(BluetoothEvent)
@@ -38,6 +39,7 @@ enum IslandAlert: Equatable {
     func isEnabled(in settings: SettingsStore) -> Bool {
         guard settings.liveActivitiesEnabled else { return false }
         switch self {
+        case .airPodsControls: return settings.airPodsControlAlerts
         case .trackChange: return settings.mediaLiveActivity
         case .battery(.lowBattery): return settings.batteryLiveActivity && settings.lowBatteryAlerts
         case .battery: return settings.batteryLiveActivity
@@ -51,6 +53,7 @@ enum IslandAlert: Equatable {
     /// Changes whenever the content does, so a replacement alert crossfades.
     var key: String {
         switch self {
+        case .airPodsControls: return "airPodsControls"
         case .trackChange: return "track"
         case .battery(let event): return "battery:\(event)"
         case .bluetooth(let event): return "bluetooth:\(event.address):\(event.connected)"
@@ -80,6 +83,7 @@ enum IslandPresentation: Equatable {
             }
         case .alert(let alert):
             switch alert {
+            case .airPodsControls: return 132
             case .trackChange: return 150
             case .battery: return 112
             case .bluetooth: return 142
@@ -267,6 +271,17 @@ final class IslandCoordinator: ObservableObject {
         if !enabled { pinnedPrimaryID = nil }
         enabled && settings.transferActivity ? TransferMonitor.shared.start() : TransferMonitor.shared.stop()
         enabled && settings.capsLockAlerts ? CapsLockMonitor.shared.start() : CapsLockMonitor.shared.stop()
+    }
+
+    // A suggestion must never replace a call, a HUD or another alert.
+    func showAirPodsIssue() -> Bool {
+        guard alert == nil, BannerRequestWatcher.shared.request == nil else { return false }
+        present(.airPodsControls, for: 10)
+        return alert == .airPodsControls
+    }
+
+    func clearAirPodsIssue() {
+        if alert == .airPodsControls { dismissAlert() }
     }
 
     // MARK: Alerts

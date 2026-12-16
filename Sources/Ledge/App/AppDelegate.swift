@@ -96,6 +96,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         MediaKeyInterceptor.shared.start()
         IslandCoordinator.shared.start()
+        AirPodsMonitor.shared.start { [weak self] in
+            self?.controllers.contains { $0.panel.isVisible && $0.viewModel.state == .closed } == true
+        }
         BannerRequestWatcher.shared.start()
 
         // Bluetooth triggers a modal permission prompt on first use, which blocks

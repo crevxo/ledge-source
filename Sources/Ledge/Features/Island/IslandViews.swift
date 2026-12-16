@@ -53,6 +53,11 @@ struct IslandWing: View {
     @ViewBuilder
     private func alertContent(_ alert: IslandAlert) -> some View {
         switch (alert, side) {
+        case (.airPodsControls, .leading):
+            outer(Label("AirPods", systemImage: "airpodspro")
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(.orange))
+        case (.airPodsControls, .trailing):
+            inner(Text("Check controls ›").font(.system(size: 12, weight: .semibold)))
         case (.trackChange, .leading):
             outer(TrackChangeArtwork())
         case (.trackChange, .trailing):

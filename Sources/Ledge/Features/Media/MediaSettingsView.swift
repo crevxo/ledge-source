@@ -68,7 +68,7 @@ struct MediaSettingsView: View {
                         .padding(.leading, 16)
                 }
                 Toggle("Shuffle and repeat", isOn: $settings.playerShuffleRepeat)
-                    .resettable($settings.playerShuffleRepeat, to: false)
+                    .resettable($settings.playerShuffleRepeat, to: true)
                 Toggle("Volume and AirPlay", isOn: $settings.playerVolume)
                     .resettable($settings.playerVolume, to: false)
                 if settings.playerVolume {

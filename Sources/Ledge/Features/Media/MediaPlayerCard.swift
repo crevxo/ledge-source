@@ -7,8 +7,6 @@ struct MediaPlayerCard: View {
     @ObservedObject private var lyrics = LyricsManager.shared
     @ObservedObject private var settings = SettingsStore.shared
 
-    @State private var headerWidth: CGFloat = 0
-
     var body: some View {
         Group {
             if !manager.mediaEnabled {
@@ -60,9 +58,7 @@ struct MediaPlayerCard: View {
                     .padding(.top, 16)
             }
         }
-        // The player's real height, at its natural size, so the island can
-        // always fit it: wrapped lyrics then push the progress row down
-        // instead of running into it.
+        // Measure the controls and reserved lyric space, independent of the current line.
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
             if !LyricsManager.hiddenForRender { PlayerMeasure.shared.contentHeight = height }
@@ -73,26 +69,9 @@ struct MediaPlayerCard: View {
 
     private func header(_ playback: MediaPlaybackState) -> some View {
         HStack(alignment: .center, spacing: LyricLayout.gap) {
-            artwork(playback, size: LyricLayout.cover(width: headerWidth - LyricLayout.waveformWidth))
-            VStack(alignment: .leading, spacing: 1) {
-                MediaMarqueeText(
-                    text: playback.title.isEmpty ? "Unknown title" : playback.title,
-                    font: .system(size: 15, weight: .semibold),
-                    color: .white,
-                    height: 19
-                )
-                MediaMarqueeText(
-                    text: subtitle(playback),
-                    font: .system(size: 13.5),
-                    color: .white.opacity(0.5),
-                    height: 17
-                )
-                // Lyrics are an add-on: their own line, below artist and album.
-                if lyrics.lyricsEnabled && !LyricsManager.hiddenForRender {
-                    LyricLine(playback: playback, fallback: " ")
-                        .padding(.top, 3)
-                }
-            }
+            artwork(playback, size: LyricLayout.coverSize)
+            PlayerTrackInfo(playback: playback,
+                            lines: lyrics.lyricsEnabled && !LyricsManager.hiddenForRender ? lyrics.lines : [])
             if manager.showVisualizer {
                 RealAudioWaveform(
                     isPlaying: playback.isPlaying,
@@ -105,15 +84,6 @@ struct MediaPlayerCard: View {
                 )
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerWidth = $0 }
-    }
-
-    /// "Artist — Album", or just one when the other is missing or repeats
-    /// the title (a single).
-    private func subtitle(_ playback: MediaPlaybackState) -> String {
-        if playback.album.isEmpty || playback.album == playback.title { return playback.artist }
-        if playback.artist.isEmpty { return playback.album }
-        return "\(playback.artist) — \(playback.album)"
     }
 
     private func artwork(_ playback: MediaPlaybackState, size: CGFloat) -> some View {
@@ -289,7 +259,6 @@ private struct MediaVolumeBar: View {
 
 // MARK: - Lyric line
 
-/// The current synced lyric as one line, in the artist's slot.
 /// The full player's laid-out height, reported by the card itself.
 @MainActor
 final class PlayerMeasure: ObservableObject {
@@ -297,68 +266,99 @@ final class PlayerMeasure: ObservableObject {
     @Published var contentHeight: CGFloat = 0
 }
 
-/// The cover and the text beside it. The cover is as tall as that text, so
-/// when lyrics wrap it grows with them rather than sitting small beside a
-/// tall block, and the island grows by the same amount.
-@MainActor
 enum LyricLayout {
-    static let fontSize: CGFloat = 13.5
-    /// Title (19) and subtitle (17), 1 pt apart, then 3 pt above the lyric.
-    static let textAbove: CGFloat = 19 + 1 + 17 + 1 + 3
-    /// The player's height setting is laid out around a cover this size, so
-    /// only lyrics that wrap past it make the island taller.
-    static let baseCover: CGFloat = 86
-    static let minCover: CGFloat = 86
-    static let maxCover: CGFloat = 106
+    static let coverSize: CGFloat = 86
     static let gap: CGFloat = 12
+    static let height: CGFloat = 52
 
-    /// Cover size for a header `width` wide (cover, gap and text column;
-    /// the waveform already taken off).
-    static func cover(width: CGFloat) -> CGFloat {
-        let lyrics = LyricsManager.shared
-        guard lyrics.lyricsEnabled, !LyricsManager.hiddenForRender, !lyrics.lines.isEmpty,
-              width > minCover + gap + 40 else { return minCover }
-        let texts = lyrics.lines.map(\.text)
-        let key = "\(width)|\(texts.count)|\(texts.first ?? "")|\(texts.last ?? "")"
-        if let cache, cache.key == key { return cache.cover }
-        // The cover narrows the text, which can wrap it further: settle in a
-        // few rounds. Measured a couple of points short, since SwiftUI can
-        // wrap a little earlier than AppKit.
-        var cover = minCover
-        for _ in 0..<3 {
-            let text = textAbove + tallestLyric(texts, width: width - cover - gap - 2)
-            cover = min(maxCover, max(minCover, text))
+    static func scrollDistance(textHeight: CGFloat, progress: CGFloat, reduceMotion: Bool) -> CGFloat {
+        let overflow = max(0, textHeight - height)
+        guard overflow > 0 else { return 0 }
+        guard reduceMotion else { return overflow * progress }
+        // Switch between overlapping pages without continuous motion.
+        let steps = ceil(overflow / (height - 18))
+        let page = min(steps, floor(progress * (steps + 1)))
+        return overflow * page / steps
+    }
+
+    // Keep the first and last words still briefly. Follow playback time so
+    // pausing, scrubbing and resuming also pause or reposition the lyric.
+    static func progress(elapsed: TimeInterval, duration: TimeInterval) -> CGFloat {
+        guard duration > 0, duration.isFinite else { return 0 }
+        let hold = min(0.45, duration * 0.15)
+        return min(1, max(0, (elapsed - hold) / (duration - 2 * hold)))
+    }
+}
+
+/// Text wraps at the available width but cannot resize the header.
+struct LyricViewport: View {
+    let text: String
+    let progress: CGFloat
+    @State private var textHeight: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { geo in
+            Text(verbatim: text)
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundStyle(.white.opacity(0.85))
+                .multilineTextAlignment(.leading)
+                .frame(width: geo.size.width, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textHeight = $0 }
+                // Center short blocks on the first layout pass. Overflow keeps its natural height.
+                .frame(minHeight: geo.size.height, alignment: .leading)
+                .offset(y: -LyricLayout.scrollDistance(textHeight: textHeight, progress: progress,
+                                                       reduceMotion: reduceMotion))
         }
-        cache = (key, cover)
-        return cover
+        .frame(height: LyricLayout.height)
+        .clipped()
+    }
+}
+
+/// The header centers this whole column beside the artwork. Reserve the
+/// lyric area for a synced track, even before its first timestamp.
+struct PlayerTrackInfo: View {
+    let playback: MediaPlaybackState
+    let lines: [TimedLyricLine]
+
+    var body: some View {
+        let detail = subtitle(playback)
+        VStack(alignment: .leading, spacing: 1) {
+            MediaMarqueeText(
+                text: playback.title.isEmpty ? "Unknown title" : playback.title,
+                font: .system(size: 15, weight: .semibold),
+                color: .white,
+                height: 19
+            )
+            if !detail.isEmpty {
+                MediaMarqueeText(
+                    text: detail,
+                    font: .system(size: 13.5),
+                    color: .white.opacity(0.5),
+                    height: 17
+                )
+            }
+            if !lines.isEmpty {
+                LyricLine(playback: playback, lines: lines)
+                    .padding(.top, 3)
+            }
+        }
     }
 
-    private static var cache: (key: String, cover: CGFloat)?
-
-    private static func tallestLyric(_ lines: [String], width: CGFloat) -> CGFloat {
-        let font = NSFont.systemFont(ofSize: fontSize, weight: .medium)
-        let lineHeight = ceil(NSLayoutManager().defaultLineHeight(for: font))
-        return lines.map { line -> CGFloat in
-            let bounds = (line as NSString).boundingRect(
-                with: CGSize(width: max(1, width), height: .greatestFiniteMagnitude),
-                options: [.usesLineFragmentOrigin, .usesFontLeading],
-                attributes: [.font: font])
-            return max(17, ceil(bounds.height / lineHeight) * lineHeight)
-        }.max() ?? 17
-    }
-
-    /// The waveform's width plus its gap, when it shows beside the text.
-    static var waveformWidth: CGFloat {
-        guard MusicManager.shared.showVisualizer else { return 0 }
-        let bars = CGFloat(IslandWaveform.bars)
-        return gap + bars * IslandWaveform.barWidth + (bars - 1) * IslandWaveform.spacing
+    /// "Artist — Album", or just one when the other is missing or repeats
+    /// the title (a single).
+    private func subtitle(_ playback: MediaPlaybackState) -> String {
+        if playback.album.isEmpty || playback.album == playback.title { return playback.artist }
+        if playback.artist.isEmpty { return playback.album }
+        return "\(playback.artist) — \(playback.album)"
     }
 }
 
 private struct LyricLine: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let playback: MediaPlaybackState
-    let fallback: String
-    @ObservedObject private var manager = LyricsManager.shared
+    let lines: [TimedLyricLine]
 
     /// Lines show this much before their timestamp. The eye expects the words
     /// a touch ahead of the voice, as in Apple Music, and it covers drawing.
@@ -368,17 +368,22 @@ private struct LyricLine: View {
         // Checked 20 times a second, so a line changes within 50 ms of its time.
         TimelineView(.animation(minimumInterval: 0.05, paused: !playback.isPlaying)) { context in
             let elapsed = playback.extrapolatedElapsed(at: context.date) + Self.lead
-            let index = manager.lines.lastIndex(where: { $0.time <= elapsed })
-            let text = index.flatMap { manager.lines.indices.contains($0) ? manager.lines[$0].text : nil } ?? ""
-            // Never cut off: a long line wraps, and the island is sized for
-            // the song's longest one (NotchViewModel.lyricExtraHeight).
-            Text(text.isEmpty ? fallback : text)
-                .font(.system(size: LyricLayout.fontSize, weight: text.isEmpty ? .regular : .medium))
-                .foregroundStyle(.white.opacity(text.isEmpty ? 0.5 : 0.85))
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, minHeight: 17, alignment: .topLeading)
+            let index = lines.lastIndex(where: { $0.time <= elapsed })
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                if let index {
+                    let line = lines[index]
+                    let end = index + 1 < lines.count ? lines[index + 1].time : playback.duration
+                    let duration = end > line.time ? min(end - line.time, 8) : 5
+                    LyricViewport(text: line.text, progress: LyricLayout.progress(
+                        elapsed: elapsed - line.time, duration: duration))
+                        .id(index)
+                        .transition(.opacity)
+                }
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: index)
         }
+        .frame(height: LyricLayout.height)
         .onAppear { MusicManager.shared.lyricsAppeared() }
         .onDisappear { MusicManager.shared.lyricsDisappeared() }
     }
@@ -386,11 +391,25 @@ private struct LyricLine: View {
 
 // MARK: - Control button
 
+private struct PlaybackButtonStyle: ButtonStyle {
+    let hovering: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed
+        configuration.label
+            .opacity(pressed ? 0.72 : 1)
+            .scaleEffect(reduceMotion ? 1 : pressed ? 0.92 : hovering ? 1.05 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
+            .animation(reduceMotion ? nil : .spring(duration: 0.18, bounce: 0.12), value: pressed)
+    }
+}
+
 private struct MediaControlButton: View {
     let systemImage: String
     var size: CGFloat = 14
     var active: Bool = false
-    /// Shuffle and repeat: dim when off, white on a soft plate when on.
+    /// Shuffle and repeat: dim when off, bright white when on.
     var toggle: Bool = false
     let action: () -> Void
 
@@ -402,20 +421,15 @@ private struct MediaControlButton: View {
                 .font(.system(size: size, weight: .semibold))
                 .foregroundStyle(.white.opacity(foregroundOpacity))
                 .frame(minWidth: toggle ? 26 : 24, minHeight: toggle ? 22 : 24)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(Color.white.opacity(toggle && active ? 0.16 : 0))
-                )
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.ledgePlain)
+        .buttonStyle(PlaybackButtonStyle(hovering: hovering))
         .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.15), value: hovering)
         .animation(.easeOut(duration: 0.15), value: active)
     }
 
     private var foregroundOpacity: Double {
-        if toggle && !active { return hovering ? 0.7 : 0.4 }
+        if toggle { return active ? 1 : (hovering ? 0.7 : 0.4) }
         return hovering ? 1 : 0.9
     }
 }
@@ -442,10 +456,15 @@ struct MediaMarqueeText: View {
             let overflow = textWidth > geo.size.width + 1
             Group {
                 if overflow {
-                    TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { timeline in
-                        scrollingContent(at: timeline.date)
+                    // Let SwiftUI pace movement with the display only for overflowing labels.
+                    TimelineView(.animation) { timeline in
+                        let offset = scrollOffset(at: timeline.date)
+                        scrollingContent(offset: offset)
+                            // Mask the visible width, not the doubled scrolling
+                            // text, so the right fade sits at the right edge.
+                            .frame(width: geo.size.width, alignment: .leading)
+                            .mask(edgeFade(offset: offset, width: geo.size.width))
                     }
-                    .mask(edgeFade)
                 } else {
                     label
                 }
@@ -460,7 +479,7 @@ struct MediaMarqueeText: View {
         }
     }
 
-    private func scrollingContent(at date: Date) -> some View {
+    private func scrollOffset(at date: Date) -> CGFloat {
         let total = textWidth + gap
         let scrollDuration = Double(total / speed)
         let period = dwell + scrollDuration
@@ -469,11 +488,15 @@ struct MediaMarqueeText: View {
         let offset: CGFloat = phase < dwell || phase < 0
             ? 0
             : -CGFloat(phase - dwell) * speed
-        return HStack(spacing: gap) {
+        return max(offset, -total)
+    }
+
+    private func scrollingContent(offset: CGFloat) -> some View {
+        HStack(spacing: gap) {
             label
             label
         }
-        .offset(x: max(offset, -total))
+        .offset(x: offset)
         .fixedSize()
     }
 
@@ -485,12 +508,18 @@ struct MediaMarqueeText: View {
             .fixedSize()
     }
 
-    private var edgeFade: some View {
-        LinearGradient(
+    /// Fades the trailing edge always; the leading edge only while the text
+    /// is scrolled, so the first letter reads cleanly at rest.
+    private func edgeFade(offset: CGFloat, width: CGFloat) -> some View {
+        // Ease the leading fade in and out across one fade width so it
+        // doesn't blink as the second copy settles at the start of the loop.
+        let distance = min(-offset, textWidth + gap + offset)
+        let fade = min(1, max(0, distance / max(1, width * 0.06)))
+        return LinearGradient(
             stops: [
-                .init(color: .clear, location: 0),
-                .init(color: .black, location: 0.04),
-                .init(color: .black, location: 0.94),
+                .init(color: .black.opacity(1 - fade), location: 0),
+                .init(color: .black, location: 0.06),
+                .init(color: .black, location: 0.92),
                 .init(color: .clear, location: 1),
             ],
             startPoint: .leading,

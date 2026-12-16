@@ -42,6 +42,8 @@ struct OpenNotchView: View {
     @ViewBuilder
     private var content: some View {
         switch vm.expanded {
+        case .airPodsHelp:
+            AirPodsHelpView()
         case .media:
             MediaPlayerCard()
         case .transfers:

@@ -30,10 +30,26 @@ struct IslandPillStrip: View {
 /// One alert drawn as a pill. Colours inside are semantic so they flip with
 /// the glass over bright content.
 struct AlertPill: View {
+    @EnvironmentObject private var vm: NotchViewModel
     let alert: IslandAlert
 
     var body: some View {
         switch alert {
+        case .airPodsControls:
+            HStack(spacing: 10) {
+                Button { vm.openAirPodsHelp() } label: {
+                    Label("AirPods controls · Troubleshoot", systemImage: "airpodspro")
+                }
+                Divider().frame(height: 12)
+                Button { AirPodsMonitor.shared.dismiss() } label: {
+                    Image(systemName: "xmark").frame(width: 22, height: 26)
+                }.accessibilityLabel("Dismiss")
+            }
+            .buttonStyle(.ledgePlain)
+            .font(.system(size: 12, weight: .semibold))
+            .padding(.leading, 14).padding(.trailing, 6)
+            .frame(height: 32)
+            .notchPillSurface()
         case .trackChange:
             MediaQuickPeekView()
                 .notchPillSurface()

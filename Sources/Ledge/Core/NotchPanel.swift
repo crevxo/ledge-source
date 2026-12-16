@@ -26,7 +26,7 @@ final class NotchController: NSObject {
     private var gestureMonitor: Any?
     private var settingsCancellable: AnyCancellable?
     private var stateCancellable: AnyCancellable?
-    private var lyricsCancellable: AnyCancellable?
+    private var playerSizeCancellable: AnyCancellable?
     private var wingWidthCancellable: AnyCancellable?
     private var lastWingWidth: CGFloat = 0
     private var lastGestureAt = Date.distantPast
@@ -76,6 +76,7 @@ final class NotchController: NSObject {
         // The open size is user-adjustable — keep the window frame in sync.
         // objectWillChange fires in willSet, so hop a runloop before reading.
         settingsCancellable = settings.objectWillChange
+            .merge(with: viewModel.$expanded.removeDuplicates().map { _ in () })
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 DispatchQueue.main.async { [weak self] in
@@ -87,13 +88,10 @@ final class NotchController: NSObject {
                 }
             }
 
-        // A new song's lyrics can need more room (lyrics are never cut off).
-        let lyrics = LyricsManager.shared
-        lyricsCancellable = lyrics.$lines.map { _ in () }
-            .merge(with: lyrics.objectWillChange.map { _ in () })
-            .merge(with: PlayerMeasure.shared.$contentHeight.removeDuplicates().map { _ in () })
+        // Changes in the player's measured size, such as toggling lyrics.
+        playerSizeCancellable = PlayerMeasure.shared.$contentHeight.removeDuplicates()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] in
+            .sink { [weak self] _ in
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
                     let size = self.viewModel.openSize

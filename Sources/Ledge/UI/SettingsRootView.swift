@@ -220,6 +220,15 @@ struct ActivitiesSettingsView: View {
 
             Section("Alerts") {
                 SystemEventsSettingsView()
+                Toggle(isOn: $settings.airPodsControlAlerts) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("AirPods call mode alerts")
+                        Text("Show a tip if a stem press may mute the mic instead of pausing music.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .resettable($settings.airPodsControlAlerts, to: true)
                 Toggle("Caps Lock", isOn: $settings.capsLockAlerts)
                     .resettable($settings.capsLockAlerts, to: true)
                 HUDSettingsView()
