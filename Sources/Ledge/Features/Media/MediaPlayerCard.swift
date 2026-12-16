@@ -109,7 +109,7 @@ struct MediaPlayerCard: View {
     }
 
     private func artwork(_ playback: MediaPlaybackState, size: CGFloat) -> some View {
-        let shape = RoundedRectangle(cornerRadius: size * 0.2, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: size * 0.15, style: .continuous)
         return ZStack {
             if let image = playback.artworkImage {
                 Image(nsImage: image)
