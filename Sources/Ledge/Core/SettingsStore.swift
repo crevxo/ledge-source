@@ -46,7 +46,7 @@ final class SettingsStore: ObservableObject {
     @AppStorage("appearance.gradientEndHex") var gradientEndHex = "#000000" { willSet { objectWillChange.send() } }
     @AppStorage("appearance.accentHex") var accentHex = "#6474F0" { willSet { objectWillChange.send() } }
     @AppStorage("appearance.openWidth") var openWidth = 360.0 { willSet { objectWillChange.send() } }
-    @AppStorage("appearance.openHeight") var openHeight = 194.0 { willSet { objectWillChange.send() } }
+    @AppStorage("appearance.openHeight") var openHeight = 197.0 { willSet { objectWillChange.send() } }
 
     /// The player is as minimal as the iPhone's island by default; these add
     /// Ledge's extra controls back.
