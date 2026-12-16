@@ -21,7 +21,7 @@ enum NotchPreviewRenderer {
             let settings = SettingsStore.shared
             let width = max(340, settings.openWidth)
 
-            write(island(MediaPlayerCard(), size: CGSize(width: width, height: max(180, settings.openHeight))),
+            write(island(MediaPlayerCard(), size: CGSize(width: width, height: max(180, settings.openHeight) + LyricLayout.minCover - LyricLayout.baseCover)),
                   to: folder.appendingPathComponent("player.png"))
 
             BannerRequestWatcher.shared.showPreview(
@@ -76,7 +76,7 @@ enum NotchPreviewRenderer {
 
             let wallpaper = NSImage(contentsOfFile: "/System/Library/Desktop Pictures/Sonoma.heic")
             let settings = SettingsStore.shared
-            let island = CGSize(width: 380, height: max(180, settings.openHeight))
+            let island = CGSize(width: 380, height: max(180, settings.openHeight) + LyricLayout.minCover - LyricLayout.baseCover)
             // Rendered well past 2x so the site's enlarged view stays sharp on
             // Retina screens instead of looking like a zoomed screenshot.
             let openScene = CGSize(width: 720, height: 300)

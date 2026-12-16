@@ -50,27 +50,11 @@ final class NotchViewModel: ObservableObject {
                       height: max(180, settings.openHeight) + extraHeight + lyricExtraHeight(width: width))
     }
 
-    /// Lyrics are never cut off. The player grows by what the song's longest
-    /// line needs at this width, once per song, so it doesn't jump line to line.
-    private var lyricHeightCache: (key: String, height: CGFloat)?
-
+    /// The cover grows with lyrics that wrap (never cut off), and the
+    /// player by the same amount; its height setting assumes the base cover.
     private func lyricExtraHeight(width: CGFloat) -> CGFloat {
-        let lyrics = LyricsManager.shared
-        guard lyrics.lyricsEnabled, !LyricsManager.hiddenForRender, !lyrics.lines.isEmpty else { return 0 }
-        // The text column: the island less its side insets, the cover and,
-        // when shown, the waveform beside it (each 12 pt apart).
-        var textWidth = width - 2 * IslandLayout.sideInset - LyricLayout.artworkSize - 12
-        if MusicManager.shared.showVisualizer {
-            let bars = CGFloat(IslandWaveform.bars)
-            textWidth -= 12 + bars * IslandWaveform.barWidth + (bars - 1) * IslandWaveform.spacing
-        }
-        let texts = lyrics.lines.map(\.text)
-        let key = "\(textWidth)|\(texts.count)|\(texts.first ?? "")|\(texts.last ?? "")"
-        if let cache = lyricHeightCache, cache.key == key { return cache.height }
-        // A couple of points short, since SwiftUI can wrap a little earlier.
-        let height = LyricLayout.extraHeight(lines: texts, width: textWidth - 2)
-        lyricHeightCache = (key, height)
-        return height
+        let header = width - 2 * IslandLayout.sideInset - LyricLayout.waveformWidth
+        return LyricLayout.cover(width: header) - LyricLayout.baseCover
     }
 
     /// A little larger on larger screens: the square root of how much wider

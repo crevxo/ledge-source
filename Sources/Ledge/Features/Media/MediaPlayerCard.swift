@@ -7,7 +7,7 @@ struct MediaPlayerCard: View {
     @ObservedObject private var lyrics = LyricsManager.shared
     @ObservedObject private var settings = SettingsStore.shared
 
-    var artworkSize: CGFloat = LyricLayout.artworkSize
+    @State private var headerWidth: CGFloat = 0
 
     var body: some View {
         Group {
@@ -64,8 +64,8 @@ struct MediaPlayerCard: View {
     }
 
     private func header(_ playback: MediaPlaybackState) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            artwork(playback, size: artworkSize)
+        HStack(alignment: .center, spacing: LyricLayout.gap) {
+            artwork(playback, size: LyricLayout.cover(width: headerWidth - LyricLayout.waveformWidth))
             VStack(alignment: .leading, spacing: 1) {
                 MediaMarqueeText(
                     text: playback.title.isEmpty ? "Unknown title" : playback.title,
@@ -97,6 +97,7 @@ struct MediaPlayerCard: View {
                 )
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerWidth = $0 }
     }
 
     /// "Artist — Album", or just one when the other is missing or repeats
@@ -281,27 +282,60 @@ private struct MediaVolumeBar: View {
 // MARK: - Lyric line
 
 /// The current synced lyric as one line, in the artist's slot.
-/// What the lyric line needs, so the island can make room for it.
+/// The cover and the text beside it. The cover is as tall as that text, so
+/// when lyrics wrap it grows with them rather than sitting small beside a
+/// tall block, and the island grows by the same amount.
+@MainActor
 enum LyricLayout {
     static let fontSize: CGFloat = 13.5
     /// Title (19) and subtitle (17), 1 pt apart, then 3 pt above the lyric.
     static let textAbove: CGFloat = 19 + 1 + 17 + 1 + 3
-    static let artworkSize: CGFloat = 64
+    /// The player's height setting is laid out around a cover this size.
+    static let baseCover: CGFloat = 64
+    static let minCover: CGFloat = 72
+    static let maxCover: CGFloat = 92
+    static let gap: CGFloat = 12
 
-    /// Height the header gains beyond the cover's, when the longest of
-    /// `lines` is laid out `width` wide.
-    static func extraHeight(lines: [String], width: CGFloat) -> CGFloat {
-        guard width > 40 else { return 0 }
+    /// Cover size for a header `width` wide (cover, gap and text column;
+    /// the waveform already taken off).
+    static func cover(width: CGFloat) -> CGFloat {
+        let lyrics = LyricsManager.shared
+        guard lyrics.lyricsEnabled, !LyricsManager.hiddenForRender, !lyrics.lines.isEmpty,
+              width > minCover + gap + 40 else { return minCover }
+        let texts = lyrics.lines.map(\.text)
+        let key = "\(width)|\(texts.count)|\(texts.first ?? "")|\(texts.last ?? "")"
+        if let cache, cache.key == key { return cache.cover }
+        // The cover narrows the text, which can wrap it further: settle in a
+        // few rounds. Measured a couple of points short, since SwiftUI can
+        // wrap a little earlier than AppKit.
+        var cover = minCover
+        for _ in 0..<3 {
+            let text = textAbove + tallestLyric(texts, width: width - cover - gap - 2)
+            cover = min(maxCover, max(minCover, text))
+        }
+        cache = (key, cover)
+        return cover
+    }
+
+    private static var cache: (key: String, cover: CGFloat)?
+
+    private static func tallestLyric(_ lines: [String], width: CGFloat) -> CGFloat {
         let font = NSFont.systemFont(ofSize: fontSize, weight: .medium)
         let lineHeight = ceil(NSLayoutManager().defaultLineHeight(for: font))
-        let tallest = lines.map { line -> CGFloat in
+        return lines.map { line -> CGFloat in
             let bounds = (line as NSString).boundingRect(
-                with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                with: CGSize(width: max(1, width), height: .greatestFiniteMagnitude),
                 options: [.usesLineFragmentOrigin, .usesFontLeading],
                 attributes: [.font: font])
             return max(17, ceil(bounds.height / lineHeight) * lineHeight)
         }.max() ?? 17
-        return max(0, textAbove + tallest - artworkSize)
+    }
+
+    /// The waveform's width plus its gap, when it shows beside the text.
+    static var waveformWidth: CGFloat {
+        guard MusicManager.shared.showVisualizer else { return 0 }
+        let bars = CGFloat(IslandWaveform.bars)
+        return gap + bars * IslandWaveform.barWidth + (bars - 1) * IslandWaveform.spacing
     }
 }
 
