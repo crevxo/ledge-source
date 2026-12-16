@@ -40,14 +40,14 @@ enum IslandWaveform {
     static func animatedHeight(index: Int, time: TimeInterval?, maximum: CGFloat) -> CGFloat {
         guard let time else { return barWidth }
         let phase = Double(index) * 1.3
-        let pulse = sin(time * 8.5 + phase) * 0.18 + sin(time * 16 - phase) * 0.12
+        let pulse = sin(time * 9.0 + phase) * 0.18 + sin(time * 16.8 - phase) * 0.12
         let swell = sin(time * 3.1) * 0.1
         return height(level: 0.59 + pulse + swell, index: index, maximum: maximum)
     }
 
     static func height(level: CGFloat, index: Int, maximum: CGFloat) -> CGFloat {
-        let response = pow(min(1, max(0, level)), 1.65)
-        return max(barWidth, maximum * peaks[index % bars] * response * 1.08)
+        let response = pow(min(1, max(0, level)), 1.55)
+        return max(barWidth, maximum * peaks[index % bars] * response * 1.14)
     }
 }
 

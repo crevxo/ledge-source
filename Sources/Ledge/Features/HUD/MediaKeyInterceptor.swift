@@ -95,7 +95,7 @@ final class MediaKeyInterceptor: ObservableObject {
     // MARK: - Settings sync
 
     private var interceptionWanted: Bool {
-        UserDefaults.standard.bool(forKey: Self.replaceSystemHUDKey)
+        SettingsStore.shared.liveActivitiesEnabled && SettingsStore.shared.replaceSystemHUD
     }
 
     private func syncWithSettings() {

@@ -704,7 +704,7 @@ struct RealAudioWaveform: View {
     var spacing: CGFloat = 2.2
     @ObservedObject private var meter = SystemAudioMeter.shared
     @State private var ownsCapture = false
-    @AppStorage("media.realAudioWaveform") private var realAudioEnabled = true
+    @AppStorage("media.realAudioWaveform") private var realAudioEnabled = false
 
     var body: some View {
         // Only the synthetic style needs a clock. Real levels arrive as

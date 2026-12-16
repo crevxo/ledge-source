@@ -65,7 +65,7 @@ final class SneakPeekCoordinator: ObservableObject {
     /// and is hidden in that state, so checking it alone isn't enough.
     func showExternalChange(type: SneakPeekType, value: Float) {
         let settings = SettingsStore.shared
-        guard settings.replaceSystemHUD, settings.showHUDOnExternalChange,
+        guard settings.liveActivitiesEnabled, settings.replaceSystemHUD, settings.showHUDOnExternalChange,
               mediaKeysTakenOver() else { return }
         show(type: type, value: value, source: .external)
     }

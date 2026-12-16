@@ -1,4 +1,5 @@
 import Combine
+import Translation
 import Foundation
 import SwiftUI
 
@@ -15,7 +16,89 @@ final class LyricsManager: ObservableObject {
     /// Set only by the website renderer, so a still never shows a song's words.
     static var hiddenForRender = false
 
-    @Published private(set) var lines: [TimedLyricLine] = []
+    @Published private(set) var lines: [TimedLyricLine] = [] {
+        didSet { prepareTranslation() }
+    }
+    private var translationLookup: Task<Void, Never>?
+    private var track: MediaPlaybackState?
+    @Published private(set) var translationJob: LyricTranslationJob?
+    @Published private(set) var translations: [String: String] = [:]
+    @Published private(set) var missingLanguages: LyricTranslationJob?
+    @Published private(set) var translationFailed = false
+    @Published private(set) var bilingual = false
+    @Published var translationMode: LyricTranslationMode {
+        didSet {
+            defaults.set(translationMode.rawValue, forKey: "media.translationMode")
+            if oldValue == .off || translationMode == .off { prepareTranslation() }
+            else { bilingual = translationMode == .sideBySide && !translations.isEmpty }
+        }
+    }
+    @Published var translationTarget: String {
+        didSet {
+            defaults.set(translationTarget, forKey: "media.translationTarget")
+            prepareTranslation()
+        }
+    }
+
+    func prepareTranslation() {
+        translationLookup?.cancel()
+        translationLookup = nil
+        translations = [:]
+        bilingual = false
+        missingLanguages = nil
+        translationFailed = false
+        translationJob = nil
+        guard #available(macOS 15, *), translationMode != .off else { return }
+        guard let track, let job = LyricTranslationJob(lines: lines, target: translationTarget) else { return }
+        let originals = lines
+        translationLookup = Task { [weak self] in
+            let existing = try? await Self.findTranslation(for: track, lines: originals, target: job.target)
+            guard !Task.isCancelled else { return }
+            if let existing {
+                self?.applyTranslation(existing)
+                return
+            }
+            let status = await LanguageAvailability().status(from: Locale.Language(identifier: job.source),
+                                                              to: Locale.Language(identifier: job.target))
+            guard !Task.isCancelled else { return }
+            // Never ask for a language download from a transient notch panel.
+            if status == .installed {
+                if #available(macOS 26, *) {
+                    // This session cannot present a download prompt and survives closing the notch.
+                    let session = TranslationSession(installedSource: Locale.Language(identifier: job.source),
+                                                     target: Locale.Language(identifier: job.target))
+                    let result = try? await job.translate(using: session)
+                    guard !Task.isCancelled else { return }
+                    self?.applyDeviceTranslation(result ?? [:])
+                } else {
+                    self?.translationJob = job
+                }
+            } else if status == .supported {
+                self?.missingLanguages = job
+            } else {
+                self?.translationFailed = true
+            }
+        }
+    }
+
+    func finishTranslation(_ id: UUID, result: [String: String]) {
+        guard translationJob?.id == id else { return }
+        translationJob = nil
+        applyDeviceTranslation(result)
+    }
+
+    private func applyDeviceTranslation(_ result: [String: String]) {
+        var byLine: [String: String] = [:]
+        for line in lines { byLine[line.id] = result[line.text] }
+        applyTranslation(byLine)
+    }
+
+    private func applyTranslation(_ result: [String: String]) {
+        translationFailed = result.isEmpty
+        translations = result
+        bilingual = translationMode == .sideBySide && !result.isEmpty
+    }
+
     @Published private(set) var plainLyrics = ""
     @Published private(set) var status = "Lyrics have not been loaded."
     @Published private(set) var isLoading = false
@@ -36,6 +119,8 @@ final class LyricsManager: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        translationMode = LyricTranslationMode(rawValue: defaults.string(forKey: "media.translationMode") ?? "") ?? .off
+        translationTarget = defaults.string(forKey: "media.translationTarget") ?? "en"
         lyricsEnabled = defaults.bool(forKey: "media.lyricsEnabled")
         loadCache()
     }
@@ -59,6 +144,7 @@ final class LyricsManager: ObservableObject {
         guard identity != loadedIdentity else { return }
         prefetchTask?.cancel()
         prefetchTask = nil
+        track = playback
         loadedIdentity = identity
         lines = []
         plainLyrics = ""
@@ -128,10 +214,20 @@ final class LyricsManager: ObservableObject {
     /// closest to the playing track. Versions of a song usually share their
     /// opening, so a near match lines up at least until the edits diverge.
     private static func searchFallback(for playback: MediaPlaybackState) async throws -> LyricsResult {
+        let candidates = try await search(title: playback.title, artist: playback.artist)
+        let title = normalized(playback.title)
+        let best = candidates
+            .filter { $0.syncedLyrics?.isEmpty == false && normalized($0.trackName) == title }
+            .min { abs(($0.duration ?? 0) - playback.duration) < abs(($1.duration ?? 0) - playback.duration) }
+        guard let best else { throw LyricsError.notFound }
+        return LyricsResult(syncedLyrics: best.syncedLyrics, plainLyrics: best.plainLyrics)
+    }
+
+    private static func search(title: String, artist: String) async throws -> [SearchResult] {
         var components = URLComponents(string: "https://lrclib.net/api/search")!
         components.queryItems = [
-            URLQueryItem(name: "track_name", value: playback.title),
-            URLQueryItem(name: "artist_name", value: playback.artist),
+            URLQueryItem(name: "track_name", value: title),
+            URLQueryItem(name: "artist_name", value: artist),
         ]
         guard let url = components.url else { throw LyricsError.invalidRequest }
         var request = URLRequest(url: url)
@@ -140,13 +236,26 @@ final class LyricsManager: ObservableObject {
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw LyricsError.invalidResponse }
         guard (200..<300).contains(http.statusCode) else { throw LyricsError.server(http.statusCode) }
-        let candidates = try JSONDecoder().decode([SearchResult].self, from: data)
-        let title = normalized(playback.title)
-        let best = candidates
-            .filter { $0.syncedLyrics?.isEmpty == false && normalized($0.trackName) == title }
-            .min { abs(($0.duration ?? 0) - playback.duration) < abs(($1.duration ?? 0) - playback.duration) }
-        guard let best else { throw LyricsError.notFound }
-        return LyricsResult(syncedLyrics: best.syncedLyrics, plainLyrics: best.plainLyrics)
+        return try JSONDecoder().decode([SearchResult].self, from: data)
+    }
+
+    static func findTranslation(for playback: MediaPlaybackState, lines: [TimedLyricLine],
+                                target: String) async throws -> [String: String]? {
+        guard !playback.artist.isEmpty, let code = Locale.Language(identifier: target).languageCode?.identifier,
+              let language = Locale(identifier: "en").localizedString(forLanguageCode: code) else { return nil }
+        let title = playback.title + " " + language
+        let candidates = try await search(title: title, artist: playback.artist)
+        let allowed = Set([" translation", " translated", " lyrics translation"].map { normalized(title + $0) })
+        var best: [String: String] = [:]
+        for candidate in candidates {
+            guard normalized(candidate.artistName ?? "") == normalized(playback.artist),
+                  allowed.contains(normalized(candidate.trackName)),
+                  let text = candidate.syncedLyrics, let duration = candidate.duration,
+                  playback.duration <= 0 || abs(duration - playback.duration) <= 3 else { continue }
+            let aligned = LyricTranslationJob.align(lines, with: parse(text), target: target)
+            if aligned.count > best.count { best = aligned }
+        }
+        return best.isEmpty ? nil : best
     }
 
     /// "pure fantasy." and "Pure Fantasy" are the same song.
@@ -158,6 +267,7 @@ final class LyricsManager: ObservableObject {
     }
 
     private struct SearchResult: Decodable {
+        let artistName: String?
         let trackName: String
         let duration: Double?
         let syncedLyrics: String?
@@ -218,6 +328,7 @@ final class LyricsManager: ObservableObject {
 
     private func clear(status: String) {
         loadedIdentity = ""
+        track = nil
         isLoading = false
         lines = []
         plainLyrics = ""

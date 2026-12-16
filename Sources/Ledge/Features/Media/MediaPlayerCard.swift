@@ -19,6 +19,12 @@ struct MediaPlayerCard: View {
         }
         // Sits straight on the notch's black, with no panel of its own.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            if #available(macOS 15, *), let job = lyrics.translationJob,
+               manager.mediaEnabled, !LyricsManager.hiddenForRender {
+                LyricTranslator(job: job, manager: lyrics).id(job.id)
+            }
+        }
         .onAppear {
             manager.refreshSystemVolume()
             lyrics.schedule(for: manager.playback)
@@ -69,14 +75,9 @@ struct MediaPlayerCard: View {
 
     private func header(_ playback: MediaPlaybackState) -> some View {
         let lines = lyrics.lyricsEnabled && !LyricsManager.hiddenForRender ? lyrics.lines : []
-        // With lyrics the column is as tall as the cover, so the title's capitals
-        // line up with the cover's top edge. The offset is the space between the
-        // title's frame and its capitals, from the font's own metrics; it moves
-        // only the drawing, not the layout.
-        return HStack(alignment: lines.isEmpty ? .center : .top, spacing: LyricLayout.gap) {
+        return HStack(alignment: .top, spacing: LyricLayout.gap) {
             artwork(playback, size: LyricLayout.coverSize)
             PlayerTrackInfo(playback: playback, lines: lines)
-                .offset(y: lines.isEmpty ? 0 : -PlayerTrackInfo.titleCapInset + 1.5)
             if manager.showVisualizer {
                 RealAudioWaveform(
                     isPlaying: playback.isPlaying,
@@ -322,8 +323,8 @@ struct LyricViewport: View {
     }
 }
 
-/// The header centers this whole column beside the artwork. Reserve the
-/// lyric area for a synced track, even before its first timestamp.
+/// Keep the header the same height while the lyrics lookup completes.
+/// Only the metadata moves, and only when synced lyrics become available or disappear.
 struct PlayerTrackInfo: View {
     static let titleSize: CGFloat = 15
     static let titleHeight: CGFloat = 19
@@ -340,9 +341,36 @@ struct PlayerTrackInfo: View {
     let playback: MediaPlaybackState
     let lines: [TimedLyricLine]
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private static let detailHeight: CGFloat = 17
+    private static let spacing: CGFloat = 1
+
     var body: some View {
         let detail = subtitle(playback)
-        VStack(alignment: .leading, spacing: 1) {
+        let textHeight = Self.titleHeight + (detail.isEmpty ? 0 : Self.spacing + Self.detailHeight)
+        let top = 1.5 - Self.titleCapInset
+        let centered = (LyricLayout.coverSize - textHeight) / 2
+        let hasLyrics = !lines.isEmpty
+
+        metadata(detail)
+            .offset(y: hasLyrics ? top : centered)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.26), value: hasLyrics)
+            .frame(height: LyricLayout.coverSize, alignment: .top)
+            .overlay(alignment: .topLeading) {
+                ZStack(alignment: .topLeading) {
+                    if hasLyrics {
+                        LyricLine(playback: playback, lines: lines)
+                            .transition(.opacity)
+                    }
+                }
+                .offset(y: top + textHeight + 4)
+                .animation(.easeOut(duration: 0.14).delay(hasLyrics && !reduceMotion ? 0.12 : 0),
+                           value: hasLyrics)
+            }
+    }
+
+    private func metadata(_ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: Self.spacing) {
             MediaMarqueeText(
                 text: playback.title.isEmpty ? "Unknown title" : playback.title,
                 font: .system(size: Self.titleSize, weight: .semibold),
@@ -354,12 +382,8 @@ struct PlayerTrackInfo: View {
                     text: detail,
                     font: .system(size: 13.5),
                     color: .white.opacity(0.5),
-                    height: 17
+                    height: Self.detailHeight
                 )
-            }
-            if !lines.isEmpty {
-                LyricLine(playback: playback, lines: lines)
-                    .padding(.top, 3)
             }
         }
     }
@@ -374,6 +398,7 @@ struct PlayerTrackInfo: View {
 }
 
 private struct LyricLine: View {
+    @ObservedObject private var lyrics = LyricsManager.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let playback: MediaPlaybackState
     let lines: [TimedLyricLine]
@@ -393,10 +418,19 @@ private struct LyricLine: View {
                     let line = lines[index]
                     let end = index + 1 < lines.count ? lines[index + 1].time : playback.duration
                     let duration = end > line.time ? min(end - line.time, 8) : 5
-                    LyricViewport(text: line.text, progress: LyricLayout.progress(
-                        elapsed: elapsed - line.time, duration: duration))
-                        .id(index)
-                        .transition(.opacity)
+                    let progress = LyricLayout.progress(elapsed: elapsed - line.time, duration: duration)
+                    let translated = lyrics.translations[line.id]
+                    HStack(spacing: 10) {
+                        if lyrics.bilingual {
+                            LyricViewport(text: line.text, progress: progress)
+                            Divider().overlay(.white.opacity(0.18))
+                            LyricViewport(text: translated ?? "", progress: progress)
+                        } else {
+                            LyricViewport(text: translated ?? line.text, progress: progress)
+                        }
+                    }
+                    .id(index)
+                    .transition(.opacity)
                 }
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: index)
@@ -410,15 +444,20 @@ private struct LyricLine: View {
 // MARK: - Control button
 
 private struct PlaybackButtonStyle: ButtonStyle {
-    let hovering: Bool
+    let isSkip: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed
         configuration.label
-            .opacity(pressed ? 0.72 : 1)
-            .scaleEffect(reduceMotion ? 1 : pressed ? 0.92 : hovering ? 1.05 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
+            .opacity(pressed && !isSkip ? 0.72 : 1)
+            .scaleEffect(reduceMotion || !pressed ? 1 : (isSkip ? 0.89 : 0.92))
+            .background {
+                if isSkip {
+                    Circle().fill(.white.opacity(pressed ? 0.08 : 0)).frame(width: 44, height: 44)
+                        .allowsHitTesting(false)
+                }
+            }
             .animation(reduceMotion ? nil : .spring(duration: 0.18, bounce: 0.12), value: pressed)
     }
 }
@@ -434,75 +473,128 @@ private struct MediaControlButton: View {
     @State private var hovering = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var skipCount = 0
+    @State private var skipCount: CGFloat = 0
 
     private var isSkip: Bool { systemImage == "forward.fill" || systemImage == "backward.fill" }
 
     var body: some View {
         Button {
-            if isSkip && !reduceMotion { skipCount += 1 }
+            if isSkip && !reduceMotion {
+                withAnimation(.linear(duration: SkipMotion.duration)) {
+                    skipCount += 1
+                }
+            }
             action()
         } label: {
             Image(systemName: systemImage)
-                .modifier(SkipAnimation(enabled: isSkip && !reduceMotion,
-                                        backwards: systemImage == "backward.fill", trigger: skipCount))
                 .font(.system(size: size, weight: .semibold))
-                .foregroundStyle(.white.opacity(foregroundOpacity))
+                .modifier(SkipEffect(enabled: isSkip && !reduceMotion,
+                                     backwards: systemImage == "backward.fill", position: skipCount))
+                .foregroundStyle(.white)
                 .frame(minWidth: toggle ? 26 : 24, minHeight: toggle ? 22 : 24)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(PlaybackButtonStyle(hovering: hovering))
+        .buttonStyle(PlaybackButtonStyle(isSkip: isSkip))
+        .opacity(foregroundOpacity)
+        .scaleEffect(hovering && !isSkip && !reduceMotion ? 1.05 : 1)
+        .animation(.easeOut(duration: 0.16), value: hovering)
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.15), value: active)
     }
 
     private var foregroundOpacity: Double {
+        if isSkip { return 0.85 }
         if toggle { return active ? 1 : (hovering ? 0.7 : 0.4) }
         return hovering ? 1 : 0.9
     }
 }
 
-/// Keep the SF Symbol's layout and accessibility label while the two
-/// triangles trade places. The incoming and outgoing triangles stay anchored
-/// to the outside edges of the glyph.
-private struct SkipAnimation: ViewModifier {
+/// Key poses measured in triangle widths at 60 Hz. Interpolate in elapsed
+/// time so the same motion works on displays with other refresh rates.
+struct SkipMotion {
+    let travel: CGFloat
+    let incoming: CGFloat
+    let opacity: CGFloat
+    let outgoing: CGFloat
+
+    private static let poses: [(frame: CGFloat, travel: CGFloat, incoming: CGFloat, opacity: CGFloat, outgoing: CGFloat)] = [
+        (0,  0,     0,    0,    1),
+        (1,  0.06,  0.02, 0.03, 0.76),
+        (2,  0.13,  0.09, 0.10, 0.57),
+        (4,  0.32,  0.30, 0.23, 0.29),
+        (6,  0.53,  0.51, 0.38, 0.12),
+        (8,  0.71,  0.69, 0.51, 0),
+        (10, 0.86,  0.84, 0.62, 0),
+        (13, 1,     1,    0.75, 0),
+        (18, 1.08,  1.08, 0.88, 0),
+        (22, 1.05,  1.05, 0.94, 0),
+        (26, 1.01,  1.01, 0.98, 0),
+        (32, 1,     1,    1,    0)
+    ]
+    static let duration = 32.0 / 60
+
+    init(phase: CGFloat) {
+        let frame = min(1, max(0, phase)) * 32
+        let i = Self.poses.firstIndex { $0.frame > frame } ?? Self.poses.count - 1
+        let a = Self.poses[i - 1], b = Self.poses[i]
+        let t = (frame - a.frame) / (b.frame - a.frame)
+        func mix(_ start: CGFloat, _ end: CGFloat) -> CGFloat { start + (end - start) * t }
+        travel = mix(a.travel, b.travel)
+        incoming = mix(a.incoming, b.incoming)
+        opacity = mix(a.opacity, b.opacity)
+        outgoing = mix(a.outgoing, b.outgoing)
+    }
+}
+
+private struct SkipEffect: ViewModifier {
     let enabled: Bool
     let backwards: Bool
-    let trigger: Int
+    let position: CGFloat
 
     func body(content: Content) -> some View {
         if enabled {
-            content.keyframeAnimator(initialValue: CGFloat.zero, trigger: trigger) { image, progress in
-                if progress > 0 && progress != 1 {
-                    image.hidden().overlay {
-                        GeometryReader { geo in
-                            let step = geo.size.width / 2
-                            let fraction = min(progress, 1)
-                            let triangle = Image(systemName: "play.fill").resizable()
-                                .frame(width: step, height: geo.size.height)
-                            ZStack(alignment: .leading) {
-                                triangle.scaleEffect(fraction, anchor: .leading)
-                                    .opacity(fraction)
-                                triangle.offset(x: step * progress)
-                                triangle.scaleEffect(1 - fraction, anchor: .trailing)
-                                    .opacity(1 - fraction)
-                                    .offset(x: step)
-                            }
-                            .frame(width: geo.size.width, alignment: .leading)
-                            .scaleEffect(x: backwards ? -1 : 1, y: 1)
-                        }
-                        .accessibilityHidden(true)
-                    }
-                } else {
-                    image
-                }
-            } keyframes: { _ in
-                MoveKeyframe(0)
-                CubicKeyframe(1.065, duration: 0.29)
-                CubicKeyframe(1, duration: 0.26)
+            content.opacity(0).overlay {
+                SkipAnimation(position: position)
+                    .frame(width: 27.75, height: 15.75)
+                    .scaleEffect(x: backwards ? -1 : 1, y: 1)
+                    .accessibilityHidden(true)
             }
         } else {
             content
+        }
+    }
+}
+
+private struct SkipAnimation: View, Animatable {
+    var position: CGFloat
+    var animatableData: CGFloat {
+        get { position }
+        set { position = newValue }
+    }
+
+    var body: some View {
+        let motion = SkipMotion(phase: position.truncatingRemainder(dividingBy: 1))
+        Canvas { context, size in
+            let step = size.width / 2
+            let mid = size.height / 2
+            func triangle(_ x: CGFloat, scale: CGFloat, opacity: CGFloat) {
+                guard scale > 0 else { return }
+                let w = step * scale, h = mid * scale
+                let radius = 1.35 * scale
+                let top = CGPoint(x: x, y: mid - h - radius * 0.7)
+                let tip = CGPoint(x: x + w + radius, y: mid)
+                let bottom = CGPoint(x: x, y: mid + h + radius * 0.7)
+                var path = Path()
+                path.move(to: CGPoint(x: x, y: mid))
+                path.addArc(tangent1End: top, tangent2End: tip, radius: radius)
+                path.addArc(tangent1End: tip, tangent2End: bottom, radius: radius)
+                path.addArc(tangent1End: bottom, tangent2End: top, radius: radius)
+                path.closeSubpath()
+                context.fill(path, with: .color(.white.opacity(opacity)))
+            }
+            triangle(-step * 0.25 * (1 - motion.incoming), scale: motion.incoming, opacity: motion.opacity)
+            triangle(step * motion.travel, scale: 1, opacity: 1)
+            triangle(step * (2 - motion.outgoing), scale: motion.outgoing, opacity: motion.outgoing)
         }
     }
 }

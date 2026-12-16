@@ -7,6 +7,8 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var controllers: [NotchController] = []
     private var statusItem: NSStatusItem?
+    var showQuickStartAtLaunch = false
+    private var quickStartWindow: NSWindow?
     private var settingsWindow: NSWindow?
     private var toggleHotKey: GlobalHotKey?
     private var cancellables: Set<AnyCancellable> = []
@@ -35,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         startManagers()
         wireIntegrations()
         setupDebugChannel()
+        if showQuickStartAtLaunch { showQuickStart() }
 
         #if DEBUG
         if let flag = ProcessInfo.processInfo.arguments.firstIndex(of: "--snapshot"),
@@ -111,7 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Off unless the user turned it on. The first start triggers the macOS
     /// Bluetooth prompt, which is why startup defers it by a few seconds.
     private static var bluetoothExplicitlyWanted: Bool {
-        SettingsStore.shared.bluetoothLiveActivity
+        SettingsStore.shared.liveActivitiesEnabled && SettingsStore.shared.bluetoothLiveActivity
     }
 
     private func wireIntegrations() {
@@ -347,6 +350,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let toggleItem = NSMenuItem(title: "Toggle Ledge", action: #selector(toggleNook), keyEquivalent: "")
         menu.addItem(toggleItem)
         menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "Quick Start…", action: #selector(showQuickStart), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","))
         menu.addItem(NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: ""))
         menu.addItem(.separator())
@@ -371,7 +375,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { await UpdateManager.shared.checkForUpdates() }
     }
 
+    @objc private func showQuickStart() {
+        if quickStartWindow == nil {
+            let view = QuickStartView(openPlayer: { [weak self] in
+                self?.quickStartWindow?.close()
+                self?.primaryController()?.viewModel.open()
+            }, openSettings: { [weak self] in self?.openSettings() },
+            shortcutAvailable: toggleHotKey != nil,
+            notched: NSScreen.screens.contains { $0.safeAreaInsets.top > 0 })
+            let hosting = NSHostingView(rootView: view)
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: hosting.fittingSize),
+                                  styleMask: [.titled, .closable, .fullSizeContentView],
+                                  backing: .buffered, defer: false)
+            window.title = "Ledge Quick Start"
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            window.isReleasedWhenClosed = false
+            window.contentView = hosting
+            window.center()
+            quickStartWindow = window
+        }
+        quickStartWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     @objc func openSettings() {
+        quickStartWindow?.close()
         controllers.forEach { $0.viewModel.closeImmediately() }
         if settingsWindow == nil {
             let window = NSWindow(

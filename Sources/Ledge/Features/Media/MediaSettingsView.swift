@@ -7,7 +7,7 @@ struct MediaSettingsView: View {
     @ObservedObject private var manager = MusicManager.shared
     @ObservedObject private var settings = SettingsStore.shared
     @ObservedObject private var lyrics = LyricsManager.shared
-    @AppStorage("media.realAudioWaveform") private var realAudioWaveform = true
+    @AppStorage("media.realAudioWaveform") private var realAudioWaveform = false
     @AppStorage("liveActivities.wingLiveLevels") private var wingLiveLevels = false
     @AppStorage(SystemAudioMeter.waveformSourceKey) private var waveformSource = ""
 
@@ -49,8 +49,10 @@ struct MediaSettingsView: View {
                     Text("Animated").tag(WaveformStyle.animated)
                     Text("Live audio").tag(WaveformStyle.live)
                 }
-                .resettable(waveformStyle, to: .live)
+                .resettable(waveformStyle, to: .animated)
                 if realAudioWaveform, manager.showVisualizer {
+                    Text("Live audio uses macOS audio capture. The animated waveform works without it.")
+                        .font(.caption).foregroundStyle(.secondary)
                     Picker("Listen to", selection: $waveformSource) {
                         Text("Any audio").tag("")
                         Divider()
@@ -65,6 +67,7 @@ struct MediaSettingsView: View {
                     }
                     Toggle("Live audio in the notch too", isOn: $wingLiveLevels)
                         .resettable($wingLiveLevels, to: false)
+                        .disabled(!settings.liveActivitiesEnabled || !settings.wrapAroundNotch)
                         .padding(.leading, 16)
                 }
                 Toggle("Shuffle and repeat", isOn: $settings.playerShuffleRepeat)
@@ -81,8 +84,15 @@ struct MediaSettingsView: View {
                 }
                 Toggle("Synced lyrics", isOn: $lyrics.lyricsEnabled)
                     .resettable($lyrics.lyricsEnabled, to: false)
+                Text("Ledge sends the track title, artist, and duration to LRCLIB for lyrics.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if #available(macOS 15, *), lyrics.lyricsEnabled {
+                    LyricTranslationSettings(lyrics: lyrics)
+                }
                 Toggle("Find missing artwork online", isOn: $manager.remoteArtworkEnabled)
                     .resettable($manager.remoteArtworkEnabled, to: false)
+                Text("Artwork lookup sends the artist and album to MusicBrainz.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             .disabled(!manager.mediaEnabled)
 

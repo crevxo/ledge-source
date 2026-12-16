@@ -22,6 +22,7 @@ final class NotchViewModel: ObservableObject {
     /// not change shape under the pointer if the activities reorder.
     @Published private(set) var expanded: ExpandedContent = .media
     @Published var geometry: NotchGeometry
+    var pillFrame: CGRect = .zero
     @Published var revealedSide: MenuBarSide?
     @Published var isHoveringClosedNotch = false
     /// Pin/lock: while true the open notch never auto-closes.
@@ -50,7 +51,7 @@ final class NotchViewModel: ObservableObject {
         // Lyrics fit beside the cover, which is as tall as three lines.
         let extraHeight = settings.playerVolume ? SettingsStore.volumeRowHeight : 0
         let extraWidth: CGFloat = settings.playerShuffleRepeat ? 40 : 0
-        let width = islandWidth + extraWidth
+        let width = max(islandWidth + extraWidth, LyricsManager.shared.bilingual ? min(600, geometry.screenFrame.width - 24) : 0)
         return CGSize(width: width,
                       height: max(180, settings.openHeight) + extraHeight + playerExtraHeight)
     }

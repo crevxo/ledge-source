@@ -5,6 +5,7 @@ import SwiftUI
 /// shows alerts itself and this strip stays empty.
 struct IslandPillStrip: View {
     @EnvironmentObject var settings: SettingsStore
+    @EnvironmentObject var vm: NotchViewModel
     @ObservedObject private var island = IslandCoordinator.shared
 
     static let bubbleAnimation = Animation.spring(response: 0.36, dampingFraction: 0.62)
@@ -18,12 +19,27 @@ struct IslandPillStrip: View {
             ZStack {
                 if let alert = shown {
                     AlertPill(alert: alert)
+                        .background(GeometryReader { proxy in
+                            Color.clear
+                                .onChange(of: proxy.size, initial: true) { _, size in
+                                    guard alert == .airPodsControls || alert == .hud else {
+                                        vm.pillFrame = .zero
+                                        return
+                                    }
+                                    let screen = vm.geometry.screenFrame
+                                    vm.pillFrame = CGRect(x: screen.midX - size.width / 2,
+                                        y: screen.maxY - vm.closedSize.height - 6 - size.height,
+                                        width: size.width, height: size.height)
+                                }
+                        })
                         .transition(.notchBubble)
                         .id(alert.key)
                 }
             }
         }
         .animation(Self.bubbleAnimation, value: shown?.key)
+        .onChange(of: shown) { _, next in if next == nil { vm.pillFrame = .zero } }
+        .onDisappear { vm.pillFrame = .zero }
     }
 }
 

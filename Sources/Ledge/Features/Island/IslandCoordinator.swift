@@ -243,10 +243,7 @@ final class IslandCoordinator: ObservableObject {
         }
         var next: [IslandActivity] = []
         let music = MusicManager.shared
-        if settings.wrapAroundNotch, settings.mediaLiveActivity, music.mediaEnabled,
-           // The song-change pill below the notch announces a new track; the
-           // wings step aside while it is up rather than say it twice.
-           !music.showQuickPeek,
+        if settings.wrapAroundNotch, music.mediaEnabled,
            let playback = music.playback, playback.hasContent, playback.isPlaying {
             next.append(.nowPlaying)
         }

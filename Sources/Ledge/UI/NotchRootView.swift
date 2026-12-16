@@ -21,7 +21,7 @@ struct NotchRootView: View {
                 .zIndex(1)
             if vm.state == .closed {
                 IslandPillStrip()
-                    .padding(.top, 6)
+                    .padding(.top, island.alert != nil && settings.alertStyle == .pill ? 6 : 0)
                     .transition(.opacity)
                     .zIndex(0)
             }
@@ -153,6 +153,7 @@ struct NotchRootView: View {
             NotchSurfaceBackground(shape: notchShape, isOpen: vm.state == .open)
         )
         .clipShape(notchShape)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.23), value: LyricsManager.shared.bilingual)
         // The island's soft shadow, which lifts it off whatever is below.
         .shadow(color: .black.opacity(vm.state == .open ? 0.4 : 0), radius: 18, y: 8)
         .overlay {

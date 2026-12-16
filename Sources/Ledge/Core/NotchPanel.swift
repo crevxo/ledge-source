@@ -24,6 +24,9 @@ final class NotchController: NSObject {
     private var gestureMonitor: Any?
     private var revealMonitors: [Any] = []
     private var reveal = MenuBarReveal()
+    private var overlapTask: Task<Void, Never>?
+    private var overlapQuery: MenuBarOverlap?
+    private var hasOverlap = false
     private var revealCheck: Task<Void, Never>?
     private var revealMode: MenuBarRevealMode = .off
     private var settingsCancellable: AnyCancellable?
@@ -87,7 +90,7 @@ final class NotchController: NSObject {
                     guard let self else { return }
                     self.configureReveal()
                     let size = self.viewModel.openSize
-                    if size != self.lastAppliedOpenSize {
+                    if size != self.lastAppliedOpenSize || self.lastAlertStyle != self.viewModel.settings.alertStyle {
                         self.applyFrame()
                     }
                 }
@@ -95,6 +98,7 @@ final class NotchController: NSObject {
 
         // Changes in the player's measured size, such as toggling lyrics.
         playerSizeCancellable = PlayerMeasure.shared.$contentHeight.removeDuplicates()
+            .combineLatest(LyricsManager.shared.$bilingual.removeDuplicates())
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 DispatchQueue.main.async { [weak self] in
@@ -117,6 +121,7 @@ final class NotchController: NSObject {
                 self.applyFrame(for: .open)
                 self.panel.contentView?.layoutSubtreeIfNeeded()
             } else {
+                self.updateReveal()
                 self.collapseTask = Task { [weak self] in
                     try? await Task.sleep(for: .seconds(NotchViewModel.closeDuration + 0.05))
                     guard !Task.isCancelled, let self, self.viewModel.state == .closed else { return }
@@ -212,19 +217,40 @@ final class NotchController: NSObject {
         let vm = viewModel
         let screen = vm.geometry.screenFrame
         let island = IslandCoordinator.shared
-        // Still open, or closing: the player's area until the window shrinks.
-        if vm.state == .open || collapseTask != nil {
+        // Hand control back to the underlying app as soon as closing starts.
+        if vm.state == .open {
             let width = max(vm.openSize.width, vm.closedSize.width)
             return CGRect(x: screen.midX - width / 2, y: screen.maxY - vm.openSize.height,
                           width: width, height: vm.openSize.height).insetBy(dx: -4, dy: -4)
         }
-        // An alert pill under the notch, or a bubble beside it, uses the window.
-        if island.alert != nil || island.secondary != nil {
-            return panel.frame
-        }
         let size = vm.closedSize
-        return CGRect(x: screen.midX - size.width / 2, y: screen.maxY - size.height,
-                      width: size.width, height: size.height).insetBy(dx: -4, dy: -4)
+        var rect = CGRect(x: screen.midX - size.width / 2, y: screen.maxY - size.height,
+                          width: size.width, height: size.height)
+        if island.secondary != nil && island.alert == nil {
+            rect.size.width += IslandMetrics.bubbleGap + size.height
+        }
+        rect.size.height += 1 // Include the topmost pointer coordinate.
+        return rect
+    }
+
+    private func checkOverlap(_ query: MenuBarOverlap?) {
+        guard query != overlapQuery else { return }
+        overlapTask?.cancel()
+        overlapQuery = query
+        hasOverlap = false
+        guard let query else { return }
+        let host = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent")
+            .first?.processIdentifier
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        overlapTask = Task { [weak self] in
+            let worker = Task.detached(priority: .userInitiated) { query.occupied(host: host, front: front) }
+            let occupied = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: { worker.cancel() }
+            guard !Task.isCancelled, let self, self.overlapQuery == query else { return }
+            self.hasOverlap = occupied
+            self.updateReveal()
+        }
     }
 
     func updateReveal(at point: CGPoint, option: Bool) {
@@ -233,13 +259,16 @@ final class NotchController: NSObject {
         let width = point.y >= bar.minY ? (vm.state == .open ? vm.openSize.width : vm.closedSize.width) : 0
         reveal.update(mode: revealMode, point: point, option: option,
                       bar: bar, cutoutWidth: vm.geometry.notchSize.width, surfaceWidth: width)
-        let outside = abs(point.x - bar.midX) > width / 2
-        let bubbleVisible = vm.state == .closed && IslandCoordinator.shared.secondary != nil
-            && IslandCoordinator.shared.alert == nil && point.x > bar.midX
-        let padding = outside && !bubbleVisible && point.y >= bar.minY && point.y <= bar.maxY
-            && point.x >= panel.frame.minX && point.x <= panel.frame.maxX
-        let empty = !interactiveRect.contains(point)
-        setRevealedSide(reveal.side, passThrough: padding || empty)
+        let query = reveal.side.flatMap { side -> MenuBarOverlap? in
+            guard revealMode == .smart, !option else { return nil }
+            return MenuBarOverlap(side: side, bar: bar, primaryTop: NSScreen.screens.first?.frame.maxY ?? bar.maxY,
+                                  cutout: vm.geometry.notchSize.width, width: width)
+        }
+        checkOverlap(query)
+        let side = option || hasOverlap ? reveal.side : nil
+        let pill = vm.state == .closed && vm.settings.alertStyle == .pill
+            && IslandCoordinator.shared.alert != nil && vm.pillFrame.contains(point)
+        setRevealedSide(side, passThrough: !interactiveRect.contains(point) && !pill)
     }
 
     private func setRevealedSide(_ side: MenuBarSide?, passThrough: Bool = false) {
@@ -314,6 +343,7 @@ final class NotchController: NSObject {
     }
 
     func tearDown() {
+        overlapTask?.cancel()
         collapseTask?.cancel()
         viewModel.onStateChange = nil
         revealCheck?.cancel()
@@ -342,7 +372,7 @@ final class NotchController: NSObject {
             width: max(240, viewModel.closedSize.width + 48),
             height: max(54, geometry.notchSize.height + 18)
         )
-        guard hitZone.contains(NSEvent.mouseLocation) else { return }
+        guard hitZone.contains(NSEvent.mouseLocation), interactiveRect.contains(NSEvent.mouseLocation) else { return }
 
         if settings.mediaGestures, abs(horizontal) > abs(vertical), abs(horizontal) > 5 {
             horizontal < 0 ? MusicManager.shared.nextTrack() : MusicManager.shared.previousTrack()
@@ -353,6 +383,7 @@ final class NotchController: NSObject {
         }
     }
 
+    private var lastAlertStyle: SettingsStore.AlertStyle?
     private var lastAppliedOpenSize: CGSize = .zero
 
     private func applyFrame(for state: NotchState? = nil) {
@@ -361,6 +392,7 @@ final class NotchController: NSObject {
         let openSize = viewModel.openSize
         let topMargin = geometry.topEdgeRenderMargin
         lastAppliedOpenSize = openSize
+        lastAlertStyle = viewModel.settings.alertStyle
         let isOpen = (state ?? viewModel.state) == .open
         // Room on both sides for the minimal bubble that can sit beside the
         // island. The window is centred, so reserving one side means both.
@@ -374,7 +406,7 @@ final class NotchController: NSObject {
             height: isOpen
                 ? openSize.height + framePadding
                 // Tall enough for the song-change pill plus its 6 pt gap.
-                : viewModel.closedSize.height + 48
+                : viewModel.closedSize.height + (pillWidth > 0 ? 48 : 0)
         )
         let size = CGSize(width: visibleSize.width, height: visibleSize.height + topMargin)
         let frame = CGRect(
@@ -386,5 +418,6 @@ final class NotchController: NSObject {
             height: size.height
         )
         panel.setFrame(frame, display: true)
+        updateReveal()
     }
 }

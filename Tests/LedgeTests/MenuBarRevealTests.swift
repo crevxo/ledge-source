@@ -6,6 +6,20 @@ import XCTest
 final class MenuBarRevealTests: XCTestCase {
     let bar = CGRect(x: -1710, y: 1073, width: 1710, height: 34)
 
+    func testOnlyOverlappingItemsOnTheApproachedSideCount() {
+        let left = MenuBarOverlap(side: .left, bar: bar, primaryTop: 1107, cutout: 185, width: 261)
+        let right = MenuBarOverlap(side: .right, bar: bar, primaryTop: 1107, cutout: 185, width: 261)
+        let ram = CGRect(x: -1010, y: 0, width: 42, height: 34)
+        XCTAssertTrue(left.covers(ram))
+        XCTAssertFalse(right.covers(ram))
+        XCTAssertFalse(right.covers(CGRect(x: -700, y: 0, width: 44, height: 34)))
+        XCTAssertFalse(left.covers(CGRect(x: -990, y: 34, width: 40, height: 20)))
+        XCTAssertFalse(left.covers(CGRect(x: -1710, y: 0, width: 1710, height: 34)))
+        XCTAssertFalse(left.covers(CGRect(x: -1026, y: 0, width: 41, height: 34)))
+        let expanded = MenuBarOverlap(side: .right, bar: bar, primaryTop: 1107, cutout: 185, width: 430)
+        XCTAssertTrue(expanded.covers(CGRect(x: -700, y: 0, width: 44, height: 34)))
+    }
+
     func testSmartRevealFromBothSidesAndRestore() {
         for sign: CGFloat in [-1, 1] {
             for width: CGFloat in [261, 430, 485] {
@@ -99,6 +113,10 @@ final class MenuBarRevealTests: XCTestCase {
         let vm = controller.viewModel
         vm.wingWidth = 38
         controller.refreshGeometry()
+        XCTAssertGreaterThanOrEqual(controller.panel.frame.minY, screen.frame.maxY - ceil(vm.closedSize.height))
+        let tab = CGPoint(x: screen.frame.midX, y: screen.frame.maxY - vm.closedSize.height - 1)
+        controller.updateReveal(at: tab, option: false)
+        XCTAssertTrue(controller.panel.ignoresMouseEvents)
         let edge = screen.frame.midX + vm.closedSize.width / 2
         XCTAssertLessThan(controller.panel.frame.maxX, edge + 14)
         // A direct approach from below doesn't trigger Smart Reveal, but the

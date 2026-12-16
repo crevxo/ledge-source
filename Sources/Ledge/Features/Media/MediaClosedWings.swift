@@ -66,7 +66,7 @@ struct MediaClosedWingLeft: View {
     }
 }
 
-/// Animated 4-bar audio visualizer for the right wing of the closed notch.
+/// Animated six-bar audio visualizer for the right wing of the closed notch.
 /// Animates only while playing; tinted with the artwork average color.
 struct MediaClosedWingRight: View {
     @ObservedObject private var manager = MusicManager.shared

@@ -60,9 +60,12 @@ struct GeneralSettingsView: View {
                 .resettable($settings.menuBarReveal, to: .off)
                 if settings.menuBarReveal != .off {
                     Text(settings.menuBarReveal == .smart
-                         ? "Move along the menu bar toward the notch to reveal icons on that side. Approach from below to use Ledge."
+                         ? "Move along the menu bar to reveal covered icons. Hold Option to reveal either side manually."
                          : "Hold Option over either side of the notch to reach menu icons behind Ledge.")
                         .font(.caption).foregroundStyle(.secondary)
+                }
+                if settings.menuBarReveal == .smart {
+                    AccessibilityHint(feature: "Checking for covered icons")
                 }
                 LabeledContent("Shortcut", value: "⌥⌘N")
             }
@@ -107,7 +110,8 @@ struct GeneralSettingsView: View {
                     .resettable($settings.showOnAllDisplays, to: true)
                 Toggle("Simulate a notch on external displays", isOn: $settings.fakeNotchOnExternalDisplays)
                     .resettable($settings.fakeNotchOnExternalDisplays, to: false)
-                if settings.fakeNotchOnExternalDisplays {
+                    .disabled(!settings.showOnAllDisplays)
+                if settings.showOnAllDisplays && settings.fakeNotchOnExternalDisplays {
                     Toggle("Compact on external displays", isOn: $settings.externalDisplayMinimalMode)
                         .resettable($settings.externalDisplayMinimalMode, to: true)
                 }
@@ -201,6 +205,27 @@ struct GeneralSettingsView: View {
 
 }
 
+private struct AccessibilityHint: View {
+    let feature: String
+    @ObservedObject private var interceptor = MediaKeyInterceptor.shared
+
+    var body: some View {
+        Group {
+            if !interceptor.axStatus {
+                HStack {
+                    Text("\(feature) needs Accessibility access.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Grant Access…") { interceptor.requestPermission() }
+                }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            interceptor.refreshPermissionStatus()
+        }
+    }
+}
+
 /// Every live activity and alert on one page.
 struct ActivitiesSettingsView: View {
     @EnvironmentObject private var settings: SettingsStore
@@ -229,11 +254,16 @@ struct ActivitiesSettingsView: View {
                 Toggle("Music in the notch", isOn: $settings.wrapAroundNotch)
                     .resettable($settings.wrapAroundNotch, to: true)
                 Toggle("Song changes", isOn: $settings.mediaLiveActivity)
-                    .resettable($settings.mediaLiveActivity, to: true)
+                    .resettable($settings.mediaLiveActivity, to: false)
                 Toggle("Downloads and AirDrop", isOn: $settings.transferActivity)
                     .resettable($settings.transferActivity, to: true)
+                Text("Shows transfers into Downloads when the sending app reports progress.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Toggle("AirDrop requests and calls", isOn: $settings.requestActivity)
-                    .resettable($settings.requestActivity, to: true)
+                    .resettable($settings.requestActivity, to: false)
+                if settings.requestActivity {
+                    AccessibilityHint(feature: "Showing requests in the notch")
+                }
             }
             .disabled(!settings.liveActivitiesEnabled)
 
@@ -250,7 +280,7 @@ struct ActivitiesSettingsView: View {
                 }
                 .resettable($settings.airPodsControlAlerts, to: true)
                 Toggle("Caps Lock", isOn: $settings.capsLockAlerts)
-                    .resettable($settings.capsLockAlerts, to: true)
+                    .resettable($settings.capsLockAlerts, to: false)
                 HUDSettingsView()
             }
             .disabled(!settings.liveActivitiesEnabled)

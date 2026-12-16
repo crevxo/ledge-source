@@ -35,7 +35,7 @@ final class LyricLayoutTests: XCTestCase {
     }
 
     @MainActor
-    func testTrackInfoReservesSpaceOnlyForSyncedLyrics() async {
+    func testTrackInfoStaysCoverHeightWhenLyricsArriveOrDisappear() async {
         var track = MediaPlaybackState(title: "Interlude", artist: "Artist", album: "Album")
         func height(_ lines: [TimedLyricLine]) -> CGFloat {
             let host = NSHostingView(rootView: PlayerTrackInfo(playback: track, lines: lines)
@@ -43,17 +43,18 @@ final class LyricLayoutTests: XCTestCase {
             return host.fittingSize.height
         }
 
-        XCTAssertEqual(height([]), 37)
+        XCTAssertEqual(height([]), LyricLayout.coverSize)
         let lines = [TimedLyricLine(time: 20, text: "Short"),
                      TimedLyricLine(time: 25, text: String(repeating: "Long line ", count: 8))]
         for position in [0.0, 21, 27] {
             track.elapsed = position
-            XCTAssertEqual(height(lines), 37 + 4 + LyricLayout.height)
+            XCTAssertEqual(height(lines), LyricLayout.coverSize)
         }
-        XCTAssertEqual(height([]), 37)
+        XCTAssertEqual(height([]), LyricLayout.coverSize)
         track.artist = ""
         track.album = ""
-        XCTAssertEqual(height([]), 19)
+        XCTAssertEqual(height(lines), LyricLayout.coverSize)
+        XCTAssertEqual(height([]), LyricLayout.coverSize)
     }
 
     func testReducedMotionPagesLongLyricsWithoutScrollingShortLines() {

@@ -63,7 +63,7 @@ final class SettingsStore: ObservableObject {
 
     // MARK: Live activities
     @AppStorage("liveActivities.enabled") var liveActivitiesEnabled = true { willSet { objectWillChange.send() } }
-    @AppStorage("mediaLiveActivity") var mediaLiveActivity = true { willSet { objectWillChange.send() } }
+    @AppStorage("mediaLiveActivity") var mediaLiveActivity = false { willSet { objectWillChange.send() } }
     /// Artwork and waveform in the island while music plays.
     @AppStorage("liveActivities.wrapAroundNotch") var wrapAroundNotch = true { willSet { objectWillChange.send() } }
     /// Drive the wing's waveform from real system audio. Off by default: the
@@ -80,9 +80,9 @@ final class SettingsStore: ObservableObject {
     @AppStorage("island.airPodsControlAlerts") var airPodsControlAlerts = true { willSet { objectWillChange.send() } }
     /// Downloads, AirDrops and Finder copies arriving in Downloads.
     @AppStorage("island.transfers") var transferActivity = true { willSet { objectWillChange.send() } }
-    @AppStorage("island.capsLock") var capsLockAlerts = true { willSet { objectWillChange.send() } }
+    @AppStorage("island.capsLock") var capsLockAlerts = false { willSet { objectWillChange.send() } }
     /// AirDrop requests and incoming calls, answered from the island.
-    @AppStorage("island.requests") var requestActivity = true { willSet { objectWillChange.send() } }
+    @AppStorage("island.requests") var requestActivity = false { willSet { objectWillChange.send() } }
     /// How brief alerts appear: glass pills below the notch, or inside it.
     @AppStorage("island.alertStyle") var alertStyle: AlertStyle = .pill { willSet { objectWillChange.send() } }
 
