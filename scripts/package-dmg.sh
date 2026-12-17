@@ -53,19 +53,30 @@ codesign --force --deep --sign - "$APP"
 
 echo "Archs: $(lipo -archs "$APP/Contents/MacOS/Ledge")"
 
-STAGE=$(mktemp -d)
-cp -R "$APP" "$STAGE/"
-ln -s /Applications "$STAGE/Applications"
 DMG="dist/Ledge-$VERSION.dmg"
-hdiutil create -volname "Ledge" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
-rm -rf "$STAGE"
-
-echo "Built $DMG"
-echo
-echo "Install on another Mac:"
-echo "  1. Copy the DMG over (AirDrop works), open it, drag Ledge to Applications."
-echo "  2. First launch will be blocked (app is not notarized). Either:"
-echo "       xattr -dr com.apple.quarantine /Applications/Ledge.app"
-echo "     or open System Settings → Privacy & Security → 'Open Anyway'."
-echo "  3. Re-grant permissions on that Mac (Calendar, Camera, Accessibility,"
-echo "     Notifications) only when you enable the related feature."
+TOOLS=.build/dmgtools
+[ -x "$TOOLS/bin/dmgbuild" ] || { python3 -m venv "$TOOLS" && "$TOOLS/bin/pip" install -q dmgbuild; }
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+swift Tools/makedmgbackground.swift "$WORK/bg.png" 1
+swift Tools/makedmgbackground.swift "$WORK/bg@2x.png" 2
+tiffutil -cathidpicheck "$WORK/bg.png" "$WORK/bg@2x.png" -out "$WORK/bg.tiff" >/dev/null
+cat > "$WORK/settings.py" <<PY
+files = ["dist/Ledge.app", "Tools/Opening Help.txt"]
+symlinks = {"Applications": "/Applications"}
+background = "$WORK/bg.tiff"
+window_rect = ((200, 200), (640, 472))
+icon_size = 112
+text_size = 13
+icon_locations = {"Ledge.app": (170, 146), "Applications": (470, 146), "Opening Help.txt": (518, 341)}
+show_status_bar = False
+show_tab_view = False
+show_toolbar = False
+show_pathbar = False
+show_sidebar = False
+format = "UDZO"
+PY
+"$TOOLS/bin/dmgbuild" -s "$WORK/settings.py" "Ledge" "$WORK/Ledge.dmg"
+hdiutil verify "$WORK/Ledge.dmg" >/dev/null
+mv -f "$WORK/Ledge.dmg" "$DMG"
+echo "==> done: $DMG"
