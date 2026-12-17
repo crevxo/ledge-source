@@ -32,6 +32,8 @@ struct ClosedNotchView: View {
                 .frame(width: vm.wingWidth, alignment: .leading)
                 .clipped()
         }
+        // lastVisible still reads live artwork during retraction.
+        .opacity(shown == .compact(.nowPlaying) && island.hidesCompactMusic ? 0 : 1)
         .frame(height: vm.geometry.notchSize.height)
         .onAppear {
             if presentation != .idle { lastVisible = presentation }

@@ -17,10 +17,25 @@ Ledge turns the top edge of a Mac display into a compact control panel.
   output-device picker, and opt-in synced lyrics. On macOS 15 or later, enable Synced lyrics in Media settings to choose side-by-side or translation-only lyrics and a target language. Ledge searches LRCLIB for a timed translation first and falls back to installed Apple language packs.
 - Optional missing-artwork lookup and release-based update checking.
 
+## Saved lyrics
+
+Ledge keeps up to 512 song results on this Mac, including translations.
+It checks songs without synced lyrics again after a day. In Settings → Media,
+choose **Clear Lyrics Cache…** to remove those saved results. Lyrics already
+on screen stay visible. Replaying a song will require an internet connection
+to fetch its lyrics again. Music files, artwork, and preferences are unaffected.
+
 ## Getting started
 
 Play a song, then hover over the notch or press ⌥⌘N. Right-click the notch for
 Settings. Quick Start is also available from Ledge’s menu bar icon.
+
+The second page of Quick Start lets you enable the live waveform, grant
+Accessibility, or choose Music and Downloads individually for local artwork.
+If a local Spotify track has no cover and Spotlight cannot find it, Ledge may ask
+for Downloads access. Granting access retries the current track immediately.
+Play audio while setting up the live waveform so Ledge can verify the signal.
+Skip for Now leaves any choices you already made in place.
 
 On new installs, the waveform is animated. Song changes, Caps Lock alerts,
 and handling AirDrop requests and calls are opt-in under Live Activities.

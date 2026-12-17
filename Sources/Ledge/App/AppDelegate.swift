@@ -4,7 +4,7 @@ import Combine
 import SwiftUI
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var controllers: [NotchController] = []
     private var statusItem: NSStatusItem?
     var showQuickStartAtLaunch = false
@@ -37,7 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         startManagers()
         wireIntegrations()
         setupDebugChannel()
-        if showQuickStartAtLaunch { showQuickStart() }
+        if showQuickStartAtLaunch || CommandLine.arguments.contains("--quick-start") { showQuickStart() }
 
         #if DEBUG
         if let flag = ProcessInfo.processInfo.arguments.firstIndex(of: "--snapshot"),
@@ -375,6 +375,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { await UpdateManager.shared.checkForUpdates() }
     }
 
+    func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === quickStartWindow else { return }
+        // Drop the hosting view so SwiftUI cancels any in-progress audio check.
+        window.contentView = nil
+        quickStartWindow = nil
+    }
+
     @objc private func showQuickStart() {
         if quickStartWindow == nil {
             let view = QuickStartView(openPlayer: { [weak self] in
@@ -382,11 +389,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.primaryController()?.viewModel.open()
             }, openSettings: { [weak self] in self?.openSettings() },
             shortcutAvailable: toggleHotKey != nil,
-            notched: NSScreen.screens.contains { $0.safeAreaInsets.top > 0 })
+            notched: NSScreen.screens.contains { $0.safeAreaInsets.top > 0 },
+            skip: { [weak self] in self?.quickStartWindow?.close() })
             let hosting = NSHostingView(rootView: view)
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: hosting.fittingSize),
                                   styleMask: [.titled, .closable, .fullSizeContentView],
                                   backing: .buffered, defer: false)
+            window.delegate = self
             window.title = "Ledge Quick Start"
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden

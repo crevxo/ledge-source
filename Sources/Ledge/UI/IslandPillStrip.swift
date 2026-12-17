@@ -8,7 +8,10 @@ struct IslandPillStrip: View {
     @EnvironmentObject var vm: NotchViewModel
     @ObservedObject private var island = IslandCoordinator.shared
 
-    static let bubbleAnimation = Animation.spring(response: 0.36, dampingFraction: 0.62)
+    private static let response = 0.36
+    static let bubbleAnimation = Animation.spring(response: response, dampingFraction: 0.62)
+    // The pill is tucked behind the notch before the spring finishes settling.
+    static let returnDelay = Duration.seconds(response * 0.6)
 
     private var shown: IslandAlert? {
         settings.alertStyle == .pill ? island.alert : nil

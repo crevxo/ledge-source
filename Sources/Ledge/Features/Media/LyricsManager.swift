@@ -1,4 +1,5 @@
 import Combine
+import Darwin
 import Translation
 import Foundation
 import SwiftUI
@@ -43,11 +44,18 @@ final class LyricsManager: ObservableObject {
     func prepareTranslation() {
         translationLookup?.cancel()
         translationLookup = nil
-        translations = [:]
-        bilingual = false
-        missingLanguages = nil
-        translationFailed = false
-        translationJob = nil
+        if missingLanguages != nil { missingLanguages = nil }
+        if translationFailed { translationFailed = false }
+        if translationJob != nil { translationJob = nil }
+        if translationMode != .off, !lines.isEmpty, let saved = cache[loadedIdentity]?.translation,
+           saved.target == translationTarget, !saved.lines.isEmpty {
+            translations = saved.lines
+            let wide = translationMode == .sideBySide
+            if bilingual != wide { bilingual = wide }
+            return
+        }
+        if !translations.isEmpty { translations = [:] }
+        if bilingual { bilingual = false }
         guard #available(macOS 15, *), translationMode != .off else { return }
         guard let track, let job = LyricTranslationJob(lines: lines, target: translationTarget) else { return }
         let originals = lines
@@ -94,6 +102,10 @@ final class LyricsManager: ObservableObject {
     }
 
     private func applyTranslation(_ result: [String: String]) {
+        if !result.isEmpty, cache[loadedIdentity] != nil {
+            cache[loadedIdentity]?.translation = CachedTranslation(target: translationTarget, lines: result)
+            saveCache()
+        }
         translationFailed = result.isEmpty
         translations = result
         bilingual = translationMode == .sideBySide && !result.isEmpty
@@ -117,7 +129,10 @@ final class LyricsManager: ObservableObject {
     private var trackObserver: AnyCancellable?
     private var prefetchTask: Task<Void, Never>?
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, cacheURL: URL? = nil) {
+        self.cacheURL = cacheURL ?? AppSupport.directory
+            .appendingPathComponent("Lyrics", isDirectory: true)
+            .appendingPathComponent("cache.json")
         self.defaults = defaults
         translationMode = LyricTranslationMode(rawValue: defaults.string(forKey: "media.translationMode") ?? "") ?? .off
         translationTarget = defaults.string(forKey: "media.translationTarget") ?? "en"
@@ -146,13 +161,13 @@ final class LyricsManager: ObservableObject {
         prefetchTask = nil
         track = playback
         loadedIdentity = identity
-        lines = []
-        plainLyrics = ""
-        isLoading = false
-        if let cached = cache[identity] {
+        if let cached = cache[identity], cached.isFresh(at: Date()) {
+            if isLoading { isLoading = false }
             apply(cached.result)
             return
         }
+        lines = []
+        plainLyrics = ""
         isLoading = true
         status = "Looking up lyrics…"
         prefetchTask = Task { [weak self] in
@@ -195,9 +210,7 @@ final class LyricsManager: ObservableObject {
                 result = try JSONDecoder().decode(LyricsResult.self, from: data)
             }
             guard !Task.isCancelled, loadedIdentity == identity else { return }
-            cache[identity] = CachedLyrics(result: result, fetchedAt: Date())
-            trimCache()
-            saveCache()
+            remember(result, for: identity)
             apply(result)
         } catch {
             guard !Task.isCancelled, loadedIdentity == identity else { return }
@@ -206,7 +219,11 @@ final class LyricsManager: ObservableObject {
             status = (error as? LocalizedError)?.errorDescription ?? "Lyrics could not be loaded."
             // A transient failure must not be remembered as "already loaded",
             // or this track never gets another lookup once the network is back.
-            if !Self.isDefinitiveMiss(error) { loadedIdentity = "" }
+            if Self.isDefinitiveMiss(error) {
+                remember(LyricsResult(syncedLyrics: nil, plainLyrics: nil), for: identity)
+            } else {
+                loadedIdentity = ""
+            }
         }
     }
 
@@ -280,32 +297,75 @@ final class LyricsManager: ObservableObject {
     }
 
     // MARK: Cache
-    //
-    // Kept on disk so replaying a song is instant across launches, and evicted
-    // oldest-first (a dictionary has no insertion order to rely on).
 
-    private static let cacheURL = AppSupport.directory
-        .appendingPathComponent("Lyrics", isDirectory: true)
-        .appendingPathComponent("cache.json")
+    private let cacheURL: URL
+    private let cacheLimit = 512
+    // Parse a song on first use, never the whole library at startup.
+    private var parsed: [String: [TimedLyricLine]] = [:]
 
-    private func trimCache() {
-        guard cache.count > 128 else { return }
-        let oldest = cache.sorted { $0.value.fetchedAt < $1.value.fetchedAt }
-            .prefix(cache.count - 128)
-            .map(\.key)
-        for key in oldest { cache.removeValue(forKey: key) }
+    @Published private(set) var isClearingCache = false
+    @Published private(set) var cacheClearFailed = false
+    private(set) var unreadableCache = false
+    var cachedSongCount: Int { cache.count }
+    var canClearCache: Bool { !isClearingCache && (!cache.isEmpty || cacheClearFailed || unreadableCache) }
+
+    func clearCache() async {
+        guard !isClearingCache else { return }
+        isClearingCache = true
+        defer { isClearingCache = false }
+        cacheClearFailed = false
+
+        // Keep the current song on screen. A lookup already in flight must
+        // not write the old entry back after deletion.
+        if isLoading {
+            prefetchTask?.cancel()
+            prefetchTask = nil
+            clear(status: "Lyrics cache cleared.")
+        }
+        cache.removeAll()
+        parsed.removeAll()
+        let url = cacheURL
+        // Serialize deletion behind pending writes. New track lookups can
+        // safely enqueue fresh saves after this one.
+        cacheClearFailed = await withCheckedContinuation { continuation in
+            cacheWriter.async {
+                // Only remove a file. Never recursively delete a directory
+                // if a damaged cache path points at one.
+                let failed = unlink(url.path) != 0 && errno != ENOENT
+                continuation.resume(returning: failed)
+            }
+        }
+        if !cacheClearFailed { unreadableCache = false }
+    }
+
+    private func remember(_ result: LyricsResult, for identity: String) {
+        parsed[identity] = nil
+        unreadableCache = false
+        cache[identity] = CachedLyrics(result: result, fetchedAt: Date())
+        if cache.count > cacheLimit {
+            let oldest = cache.sorted { $0.value.fetchedAt < $1.value.fetchedAt }
+                .prefix(cache.count - cacheLimit).map(\.key)
+            for key in oldest {
+                cache.removeValue(forKey: key)
+                parsed.removeValue(forKey: key)
+            }
+        }
+        saveCache()
     }
 
     private func loadCache() {
-        guard let data = try? Data(contentsOf: Self.cacheURL),
-              let decoded = try? JSONDecoder().decode([String: CachedLyrics].self, from: data)
-        else { return }
-        cache = decoded
+        guard FileManager.default.fileExists(atPath: cacheURL.path) else { return }
+        do {
+            let data = try Data(contentsOf: cacheURL)
+            cache = try JSONDecoder().decode([String: CachedLyrics].self, from: data)
+        } catch {
+            unreadableCache = true
+        }
     }
 
     private func saveCache() {
         let snapshot = cache
-        let url = Self.cacheURL
+        let url = cacheURL
         cacheWriter.async {
             guard let data = try? JSONEncoder().encode(snapshot) else { return }
             try? FileManager.default.createDirectory(
@@ -316,7 +376,13 @@ final class LyricsManager: ObservableObject {
 
     private func apply(_ result: LyricsResult) {
         plainLyrics = result.plainLyrics ?? ""
-        lines = Self.parse(result.syncedLyrics ?? "")
+        if let ready = parsed[loadedIdentity] {
+            lines = ready
+        } else {
+            let timed = Self.parse(result.syncedLyrics ?? "")
+            parsed[loadedIdentity] = timed
+            lines = timed
+        }
         if !lines.isEmpty {
             status = "Synced by LRCLIB."
         } else if !plainLyrics.isEmpty {
@@ -359,14 +425,25 @@ final class LyricsManager: ObservableObject {
     }
 }
 
-private struct LyricsResult: Codable {
+struct LyricsResult: Codable {
     let syncedLyrics: String?
     let plainLyrics: String?
 }
 
-private struct CachedLyrics: Codable {
+struct CachedLyrics: Codable {
     let result: LyricsResult
     let fetchedAt: Date
+    var translation: CachedTranslation?
+
+    // Recheck missing or plain-only lyrics in case someone adds timestamps.
+    func isFresh(at now: Date) -> Bool {
+        result.syncedLyrics?.isEmpty == false || now.timeIntervalSince(fetchedAt) < 86_400
+    }
+}
+
+struct CachedTranslation: Codable {
+    let target: String
+    let lines: [String: String]
 }
 
 private enum LyricsError: LocalizedError {

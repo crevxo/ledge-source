@@ -77,7 +77,10 @@ struct MediaPlayerCard: View {
         let lines = lyrics.lyricsEnabled && !LyricsManager.hiddenForRender ? lyrics.lines : []
         return HStack(alignment: .top, spacing: LyricLayout.gap) {
             artwork(playback, size: LyricLayout.coverSize)
+            // Start a new song at its resolved layout. Only lyrics that
+            // arrive later for this same song should move the metadata.
             PlayerTrackInfo(playback: playback, lines: lines)
+                .id(playback.trackIdentity)
             if manager.showVisualizer {
                 RealAudioWaveform(
                     isPlaying: playback.isPlaying,

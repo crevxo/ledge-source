@@ -79,7 +79,8 @@ struct NotchRootView: View {
 
     @ViewBuilder
     private var minimalBubble: some View {
-        if vm.state == .closed, island.alert == nil, let secondary = island.secondary {
+        if vm.state == .closed, island.alert == nil, let secondary = island.secondary,
+           secondary != .nowPlaying || !island.hidesCompactMusic {
             let diameter = vm.geometry.notchSize.height
             IslandMinimalBubble(activity: secondary, diameter: diameter)
                 .id(secondary.id)

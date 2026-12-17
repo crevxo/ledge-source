@@ -32,10 +32,18 @@ enum MediaLocalFileArtwork {
 
         if let cached = cache.object(forKey: key) { return cached }
         if hasMissed(key as String) { return nil }
-        await requestFolderAccessIfNeeded()
 
-        guard let url = await locate(title: title, artist: artist) else {
-            MediaPayloadLog.note("localArtwork: no Spotlight match for title=\"\(title)\" artist=\"\(artist)\"")
+        var match = await locate(title: title, artist: artist)
+        if match == nil, !Task.isCancelled {
+            for folder in await grantedFolders {
+                guard let root = FileManager.default.urls(for: folder.directory, in: .userDomainMask).first else { continue }
+                match = await directMatch(in: root, title: title, artist: artist)
+                if match != nil || Task.isCancelled { break }
+            }
+        }
+        guard !Task.isCancelled else { return nil }
+        guard let url = match else {
+            MediaPayloadLog.note("localArtwork: no local match for title=\"\(title)\" artist=\"\(artist)\"")
             recordMiss(key as String)
             return nil
         }
@@ -69,40 +77,91 @@ enum MediaLocalFileArtwork {
 
     // MARK: Permission
 
-    /// macOS gates Music, Downloads, Documents and Desktop behind a per-app
-    /// grant, and Spotlight enforces it by *omitting* files the caller may not
-    /// see — no error, no prompt, just an empty result that reads exactly like
-    /// "the track is not on this Mac". Nothing can be found in those folders
-    /// until the grant exists, and the grant is only offered when the app
-    /// touches the folder directly.
-    ///
-    /// So the folders are touched the first time in each launch that a track
-    /// turns up with no artwork. Not once ever: macOS ties the grant to the
-    /// app's signature, and an ad-hoc signed update has a new one, so a grant
-    /// can be lost and the folders must be touched again to be asked again.
-    /// After a real answer, touching them shows no prompt.
-    @MainActor private static var requestedThisLaunch = false
+    enum Folder: String, CaseIterable {
+        case music = "Music"
+        case downloads = "Downloads"
 
+        var directory: FileManager.SearchPathDirectory {
+            self == .music ? .musicDirectory : .downloadsDirectory
+        }
+    }
+
+    @MainActor private static var grantedFolders = Set<Folder>()
+    @MainActor private static var checkedDownloads = false
+
+    @MainActor static func requestDownloadsOnce() async -> Bool {
+        guard !checkedDownloads else { return false }
+        let allowed = await requestAccess(to: .downloads)
+        MediaPayloadLog.note("localArtwork: Downloads readable = \(allowed)")
+        return allowed
+    }
+
+    /// Open the directory without enumerating its contents.
     @MainActor
-    private static func requestFolderAccessIfNeeded() async {
-        guard !requestedThisLaunch else { return }
-        requestedThisLaunch = true
-        await Task.detached(priority: .utility) {
-            let fm = FileManager.default
-            let home = fm.homeDirectoryForCurrentUser
-            // Where music actually lives. Documents and Desktop are left alone
-            // rather than stacking four prompts on someone playing a song.
-            for folder in ["Music", "Downloads"] {
-                // The read itself is the request; the result does not matter.
-                _ = try? fm.contentsOfDirectory(
-                    atPath: home.appendingPathComponent(folder).path
-                )
-            }
+    static func requestAccess(to folder: Folder) async -> Bool {
+        if folder == .downloads { checkedDownloads = true }
+        let granted = await Task.detached(priority: .userInitiated) {
+            guard let url = FileManager.default.urls(for: folder.directory, in: .userDomainMask).first,
+                  let directory = opendir(url.path) else { return false }
+            closedir(directory)
+            clearMisses()
+            return true
         }.value
-        MediaPayloadLog.note("localArtwork: requested folder access")
+        if granted { grantedFolders.insert(folder) }
+        else { grantedFolders.remove(folder) }
+        return granted
+    }
+
+    private static func clearMisses() {
+        missLock.lock()
+        defer { missLock.unlock() }
+        misses.removeAll()
     }
 
     // MARK: Finding the file
+
+    /// Spotlight can keep hiding a newly granted folder until the app
+    /// relaunches. Limit the fallback to audio files with a plausible name
+    /// and verify the embedded tags before accepting any cover.
+    static func directMatch(in root: URL, title: String, artist: String) async -> URL? {
+        let expected = LyricsManager.normalized(title)
+        guard !expected.isEmpty else { return nil }
+        let candidates = matchingFiles(in: root, title: title)
+        for url in candidates {
+            guard !Task.isCancelled else { return nil }
+            let asset = AVURLAsset(url: url)
+            guard let metadata = try? await asset.load(.commonMetadata) else { continue }
+            if let tag = metadata.first(where: { $0.commonKey == .commonKeyTitle }),
+               let value = try? await tag.load(.stringValue),
+               LyricsManager.normalized(value) != expected { continue }
+            if !artist.isEmpty {
+                guard let tag = metadata.first(where: { $0.commonKey == .commonKeyArtist }),
+                      let value = try? await tag.load(.stringValue),
+                      LyricsManager.normalized(value) == LyricsManager.normalized(artist) else { continue }
+            }
+            return url
+        }
+        return nil
+    }
+
+    static func matchingFiles(in root: URL, title: String) -> [URL] {
+        let normalizedTitle = LyricsManager.normalized(title)
+        guard !normalizedTitle.isEmpty else { return [] }
+        guard let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [],
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
+        let formats: Set<String> = ["mp3", "m4a", "flac", "aif", "aiff", "wav", "alac", "aac"]
+        var candidates: [URL] = []
+        for case let url as URL in files.prefix(15000) {
+            if Task.isCancelled { break }
+            guard formats.contains(url.pathExtension.lowercased()) else { continue }
+            let name = LyricsManager.normalized(url.deletingPathExtension().lastPathComponent)
+            guard name == normalizedTitle || name.hasSuffix(" " + normalizedTitle),
+                  (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false else { continue }
+            candidates.append(url)
+            if candidates.count == 12 { break }
+        }
+        return candidates
+    }
 
     /// Spotlight is asked for the title tag and the file name together — a
     /// download often carries one and not the other.

@@ -651,6 +651,14 @@ final class MusicManager: ObservableObject {
         }
     }
 
+    /// A new folder grant invalidates both the file lookup miss and the
+    /// delayed retry for the current track.
+    func retryMissingArtwork() {
+        guard let playback, playback.artworkImage == nil else { return }
+        artworkBackfillIdentity = nil
+        backfillArtworkIfNeeded(playback)
+    }
+
     private func applyBackfilledArtwork(_ image: NSImage, identity: String) {
         guard var updated = playback, updated.trackIdentity == identity else { return }
         updated.artworkImage = image

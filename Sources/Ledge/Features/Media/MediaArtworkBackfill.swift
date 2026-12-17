@@ -47,7 +47,16 @@ enum MediaArtworkBackfill {
         if let embedded = await MediaLocalFileArtwork.artwork(title: state.title, artist: state.artist) {
             return .found(embedded)
         }
-        guard allowRemote else { return .notFound }
+        // Spotlight silently omits protected folders. Ask only after a miss
+        // for a confirmed local track, never for a missing streaming cover.
+        guard !Task.isCancelled else { return .notFound }
+        if state.bundleIdentifier == "com.spotify.client",
+           await spotifyIsPlayingLocalFile(), !Task.isCancelled,
+           await MediaLocalFileArtwork.requestDownloadsOnce(), !Task.isCancelled,
+           let embedded = await MediaLocalFileArtwork.artwork(title: state.title, artist: state.artist) {
+            return .found(embedded)
+        }
+        guard allowRemote, !Task.isCancelled else { return .notFound }
         return await remoteArtwork(artist: state.artist, album: state.album)
     }
 
@@ -226,6 +235,19 @@ enum MediaArtworkBackfill {
     }
 
     // MARK: Permission-safe player probes
+
+    private static func spotifyIsPlayingLocalFile() async -> Bool {
+        let script = """
+        tell application "Spotify"
+            if player state is stopped then return ""
+            return id of current track
+        end tell
+        """
+        let identifier = await runString(script, targeting: "com.spotify.client")
+        let local = identifier?.hasPrefix("spotify:local:") == true
+        MediaPayloadLog.note("localArtwork: Spotify local track = \(local)")
+        return local
+    }
 
     private static func spotifyArtwork() async -> NSImage? {
         let script = """

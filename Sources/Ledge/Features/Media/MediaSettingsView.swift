@@ -11,6 +11,8 @@ struct MediaSettingsView: View {
     @AppStorage("liveActivities.wingLiveLevels") private var wingLiveLevels = false
     @AppStorage(SystemAudioMeter.waveformSourceKey) private var waveformSource = ""
 
+    @State private var confirmClearLyrics = false
+
     enum WaveformStyle: Hashable { case off, animated, live }
 
     private var waveformStyle: Binding<WaveformStyle> {
@@ -89,12 +91,40 @@ struct MediaSettingsView: View {
                 if #available(macOS 15, *), lyrics.lyricsEnabled {
                     LyricTranslationSettings(lyrics: lyrics)
                 }
+                LabeledContent("Local artwork") { ArtworkFolderAccess() }
                 Toggle("Find missing artwork online", isOn: $manager.remoteArtworkEnabled)
                     .resettable($manager.remoteArtworkEnabled, to: false)
                 Text("Artwork lookup sends the artist and album to MusicBrainz.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             .disabled(!manager.mediaEnabled)
+
+            Section("Lyrics cache") {
+                HStack {
+                    if lyrics.cacheClearFailed {
+                        Text("Couldn’t delete the cache file. Try again.").foregroundStyle(.red)
+                    } else if lyrics.isClearingCache {
+                        Text("Clearing cache…")
+                    } else if lyrics.unreadableCache {
+                        Text("Can’t read saved lyrics").foregroundStyle(.secondary)
+                    } else if lyrics.cachedSongCount == 0 {
+                        Text("No saved songs").foregroundStyle(.secondary)
+                    } else {
+                        Text(lyrics.cachedSongCount == 1 ? "1 saved song" : "\(lyrics.cachedSongCount) saved songs")
+                    }
+                    Spacer()
+                    Button("Clear Lyrics Cache…") { confirmClearLyrics = true }
+                        .disabled(!lyrics.canClearCache)
+                        .alert("Clear the lyrics cache?", isPresented: $confirmClearLyrics) {
+                            Button("Cancel", role: .cancel) {}
+                            Button("Clear Cache", role: .destructive) {
+                                Task { await lyrics.clearCache() }
+                            }
+                        } message: {
+                            Text("This deletes saved lyrics and translations from this Mac. Lyrics on screen stay visible. On replay, lyrics may load more slowly and need internet access until saved again. Your music, artwork, and settings stay unchanged.")
+                        }
+                }
+            }
 
             // Only when something is wrong; a healthy setup has nothing to say.
             if !manager.adapterResourcesAvailable || manager.automationPermissionDenied {

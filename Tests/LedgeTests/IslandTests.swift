@@ -2,6 +2,15 @@ import XCTest
 @testable import Ledge
 
 final class IslandTests: XCTestCase {
+    func testTrackPillHoldsCompactMusicUntilItsReturnCompletes() {
+        XCTAssertTrue(IslandCoordinator.hidesCompactMusic(pillStyle: true, alert: .trackChange, returning: false))
+        XCTAssertTrue(IslandCoordinator.hidesCompactMusic(pillStyle: true, alert: nil, returning: true))
+        XCTAssertTrue(IslandCoordinator.hidesCompactMusic(pillStyle: true, alert: .hud, returning: true))
+        XCTAssertFalse(IslandCoordinator.hidesCompactMusic(pillStyle: true, alert: nil, returning: false))
+        XCTAssertFalse(IslandCoordinator.hidesCompactMusic(pillStyle: true, alert: .hud, returning: false))
+        XCTAssertFalse(IslandCoordinator.hidesCompactMusic(pillStyle: false, alert: .trackChange, returning: false))
+    }
+
     func testElapsedTimeFormat() {
         XCTAssertEqual(ElapsedTime.format(0), "0:00")
         XCTAssertEqual(ElapsedTime.format(65), "1:05")

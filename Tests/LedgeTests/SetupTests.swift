@@ -26,9 +26,25 @@ final class SetupTests: XCTestCase {
     }
 
     @MainActor
+    func testPermissionsPageMatchesWelcomeAndDoesNotStartAudio() async throws {
+        let meter = SystemAudioMeter.shared
+        let previous = meter.isCapturing
+        let defaults = UserDefaults.standard
+        let keys = ["media.realAudioWaveform", "media.showVisualizer", "replaceSystemHUD", "notch.menuBarReveal"]
+        let before = keys.map { defaults.string(forKey: $0) }
+        let welcome = QuickStartView(openPlayer: {}, openSettings: {}, shortcutAvailable: false, notched: true, skip: {})
+        let permissions = QuickStartView(openPlayer: {}, openSettings: {}, shortcutAvailable: false, notched: true,
+                                         skip: {}, permissions: true)
+        let host = NSHostingView(rootView: permissions)
+        XCTAssertEqual(host.fittingSize, NSHostingView(rootView: welcome).fittingSize)
+        XCTAssertEqual(previous, meter.isCapturing)
+        XCTAssertEqual(before, keys.map { defaults.string(forKey: $0) })
+    }
+
+    @MainActor
     func testQuickStartFitsOnSmallDisplays() throws {
         for notched in [true, false] {
-            let view = QuickStartView(openPlayer: {}, openSettings: {}, shortcutAvailable: true, notched: notched)
+            let view = QuickStartView(openPlayer: {}, openSettings: {}, shortcutAvailable: true, notched: notched, skip: {})
             let size = NSHostingView(rootView: view).fittingSize
             XCTAssertEqual(size.width, 448)
             XCTAssertLessThan(size.height, 580)

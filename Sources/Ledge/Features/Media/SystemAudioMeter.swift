@@ -86,6 +86,15 @@ final class SystemAudioMeter: ObservableObject {
     @Published private(set) var isReceivingAudio = false
     @Published private(set) var status = "Real waveform is idle."
 
+    // A running tap can deliver silence even without permission. Only a
+    // non-silent sample confirms that the waveform can follow playback.
+    nonisolated(unsafe) private var confirmedSignal = false
+    var hasConfirmedSignal: Bool {
+        audioStateLock.lock()
+        defer { audioStateLock.unlock() }
+        return confirmedSignal
+    }
+
     private var users = 0
     private var tapID = AudioObjectID(kAudioObjectUnknown)
     private var aggregateID = AudioObjectID(kAudioObjectUnknown)
@@ -188,9 +197,10 @@ final class SystemAudioMeter: ObservableObject {
     private var rebuildAttempts = 0
     private var nextRebuildAfter = Date.distantPast
 
-    func release() {
+    func release(immediately: Bool = false) {
         users = max(0, users - 1)
         guard users == 0 else { return }
+        if immediately { stop(); return }
         teardownTask?.cancel()
         teardownTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(5))
@@ -395,6 +405,7 @@ final class SystemAudioMeter: ObservableObject {
         resetAdaptiveWindow()
         audioStateLock.lock()
         captureGeneration += 1
+        confirmedSignal = false
         hasDeliveredAudio = false
         audioStateLock.unlock()
         isReceivingAudio = false
@@ -430,7 +441,10 @@ final class SystemAudioMeter: ObservableObject {
         let now = DispatchTime.now()
         audioStateLock.lock()
         lastBuffer = now
-        if hasSignal { lastSignal = now }
+        if hasSignal {
+            lastSignal = now
+            confirmedSignal = true
+        }
         let firstBuffer = !hasDeliveredAudio
         hasDeliveredAudio = true
         let generation = captureGeneration
@@ -665,6 +679,7 @@ final class SystemAudioMeter: ObservableObject {
         }
         audioStateLock.lock()
         captureGeneration += 1
+        confirmedSignal = false
         hasDeliveredAudio = false
         audioStateLock.unlock()
         teardownTask?.cancel()

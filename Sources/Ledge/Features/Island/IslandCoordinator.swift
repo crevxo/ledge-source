@@ -125,10 +125,23 @@ final class IslandCoordinator: ObservableObject {
     var primary: IslandActivity? { activities.first }
     var secondary: IslandActivity? { activities.count > 1 ? activities[1] : nil }
 
-    /// Alerts take the island over only in the notch style; as glass pills they
-    /// appear below it while the wings keep showing the ongoing activity.
+    // Keep music out of both the wings and the secondary bubble until
+    // the departing track pill has finished its return animation.
+    @Published private var returningTrackPill = false
+    private var trackReturnTask: Task<Void, Never>?
+
+    var hidesCompactMusic: Bool {
+        Self.hidesCompactMusic(pillStyle: settings.alertStyle == .pill, alert: alert,
+                               returning: returningTrackPill)
+    }
+
+    nonisolated static func hidesCompactMusic(pillStyle: Bool, alert: IslandAlert?, returning: Bool) -> Bool {
+        pillStyle && (alert == .trackChange || returning)
+    }
+
     var presentation: IslandPresentation {
         if let alert, settings.alertStyle == .notch { return .alert(alert) }
+        if primary == .nowPlaying && hidesCompactMusic { return .idle }
         if let primary { return .compact(primary) }
         return .idle
     }
@@ -157,9 +170,10 @@ final class IslandCoordinator: ObservableObject {
             .sink { [weak self] in self?.recomputeActivities() }
             .store(in: &cancellables)
 
+        // Use the published value immediately so the new artwork cannot
+        // reach the compact view for one frame before the pill appears.
         music.$showQuickPeek
             .removeDuplicates()
-            .receive(on: DispatchQueue.main)
             .sink { [weak self] showing in
                 guard let self else { return }
                 if showing, self.settings.liveActivitiesEnabled, self.settings.mediaLiveActivity {
@@ -288,7 +302,7 @@ final class IslandCoordinator: ObservableObject {
     private func present(_ next: IslandAlert, for duration: TimeInterval?, preview: Bool = false) {
         guard preview ? settings.liveActivitiesEnabled : next.isEnabled(in: settings) else { return }
         alertTask?.cancel()
-        alert = next
+        changeAlert(to: next)
         guard let duration else { return }
         alertTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(duration))
@@ -303,6 +317,20 @@ final class IslandCoordinator: ObservableObject {
     private func dismissAlert() {
         alertTask?.cancel()
         alertTask = nil
-        alert = nil
+        changeAlert(to: nil)
+    }
+
+    private func changeAlert(to next: IslandAlert?) {
+        if next == .trackChange {
+            trackReturnTask?.cancel()
+            returningTrackPill = false
+        } else if alert == .trackChange && settings.alertStyle == .pill {
+            returningTrackPill = true
+            trackReturnTask = Task { @MainActor [weak self] in
+                do { try await Task.sleep(for: IslandPillStrip.returnDelay) } catch { return }
+                self?.returningTrackPill = false
+            }
+        }
+        alert = next
     }
 }
