@@ -11,14 +11,77 @@ struct LyricTranslationJob: Identifiable {
     let source: String
     let target: String
     let texts: [String]
+    let needsNativeScript: Bool
+    private let nativeByID: [String: String]?
+
+    // Distinctive scripts can outweigh an English chorus. For shared
+    // scripts, keep language detection so e.g. Ukrainian stays Ukrainian.
+    static func scriptLanguage(_ text: String) -> NLLanguage? {
+        var kana = 0, hangul = 0, han = 0
+        for scalar in text.unicodeScalars {
+            switch scalar.value {
+            case 0x3041...0x3096, 0x30A1...0x30FA: kana += 1
+            case 0xAC00...0xD7A3: hangul += 1
+            case 0x4E00...0x9FFF: han += 1
+            default: continue
+            }
+            if kana >= 4 { return .japanese }
+            if hangul >= 4 { return .korean }
+        }
+        if han >= 6 && kana == 0 {
+            return NLLanguageRecognizer.dominantLanguage(for: text) == .traditionalChinese
+                ? .traditionalChinese : .simplifiedChinese
+        }
+        return nil
+    }
+
+    // Hints only. Require a matching timed version in the expected script.
+    private static let hints: [(NLLanguage, Set<String>)] = [
+        (.japanese, ["watashi","boku","kimi","anata","kono","sono","ima","koto","toki","suki","shite","dake","mou","mada","yume","kokoro","sekai","sora","yoru","nani","ano"]),
+        (.korean, ["naneun","neoneun","naega","nega","neol","nal","neoreul","nareul","sarang","saranghae","eopseo","isseo","geudae","uri","naui","neoui","mameul","jigeum","dasi","ije","oneul"]),
+        (.simplifiedChinese, ["wo","ni","ta","de","ai","shi","le","bu","zai","xiang","xin","zhe","you","mei","shuo","zhege","yong","shenme","nihao","women","nide","wode"]),
+        (.hindi, ["mujhe","tujhe","mera","meri","tera","teri","dil","hai","hain","hoon","tum","kya","nahi","nahin","pyar","pyaar","tere","mere","aankhon","mujhko"]),
+        (.arabic, ["ana","enta","inti","habibi","habibti","albi","qalbi","eini","ayni","ma3ak","ma3aya","ya","rouhi","wallah","layl","leil","bahebak","bhebak","3ala","mish","keda"]),
+        (.russian, ["ya","ty","menya","tebya","mne","moy","moya","lyubov","lyublyu","serdtse","eto","kak","chto","tvoi","tvoey","moey","toboy","toboi","vse","zhizn","byla"])
+    ]
+
+    static func romanizedLanguage(_ sample: String) -> NLLanguage? {
+        guard !sample.unicodeScalars.contains(where: { $0.value >= 0x370 && CharacterSet.letters.contains($0) }) else { return nil }
+        let text = sample.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        let words = Set(text.split { !$0.isLetter && !$0.isNumber }.map(String.init))
+        for (language, clues) in hints {
+            let hits = clues.intersection(words)
+            if language == .simplifiedChinese && hits.isDisjoint(with: ["wo","shi","zai","xiang","xin","zhe","shuo","shenme","wode","nide"]) { continue }
+            if hits.count >= 4 && hits.contains(where: { $0.count >= 3 }) { return language }
+            if language == .japanese, hits.count >= 2,
+               words.intersection(["wa","wo","ga","ni","mo","kara","kedo","demo","desu"]).count >= 3 {
+                return language
+            }
+        }
+        return nil
+    }
+
+    func translatedLines(_ lines: [TimedLyricLine], result: [String: String]) -> [String: String] {
+        var byLine: [String: String] = [:]
+        for line in lines {
+            if let nativeByID {
+                guard let native = nativeByID[line.id] else { continue }
+                byLine[line.id] = result[native]
+            } else {
+                byLine[line.id] = result[line.text]
+            }
+        }
+        return byLine
+    }
 
     // Match timestamps rather than line numbers so one omitted line cannot
     // shift the rest of a song. Repeated verses may have different wording.
     static func align(_ originals: [TimedLyricLine], with translated: [TimedLyricLine],
                       target: String) -> [String: String] {
-        guard !originals.isEmpty,
-              let language = NLLanguageRecognizer.dominantLanguage(for: translated.prefix(80).map(\.text).joined(separator: "\n")),
-              Locale.Language(identifier: language.rawValue).languageCode == Locale.Language(identifier: target).languageCode
+        guard !originals.isEmpty else { return [:] }
+        let sample = translated.prefix(80).map(\.text).joined(separator: "\n")
+        let language = scriptLanguage(sample) ?? NLLanguageRecognizer.dominantLanguage(for: sample)
+        guard let language, Locale.Language(identifier: language.rawValue).languageCode == Locale.Language(identifier: target).languageCode
         else { return [:] }
         var result: [String: String] = [:]
         var index = 0
@@ -53,17 +116,26 @@ struct LyricTranslationJob: Identifiable {
         return result
     }
 
-    init?(lines: [TimedLyricLine], target: String) {
+    init?(lines: [TimedLyricLine], target: String, nativeByID: [String: String]? = nil) {
         var seen = Set<String>()
-        let texts = lines.map(\.text).filter { seen.insert($0).inserted }
-        guard !texts.isEmpty,
-              let language = NLLanguageRecognizer.dominantLanguage(for: texts.prefix(80).joined(separator: "\n")),
-              language != .undetermined,
+        let raw = lines.compactMap { line -> String? in
+            if let nativeByID { return nativeByID[line.id] }
+            return line.text
+        }
+        let texts = raw.filter { seen.insert($0).inserted }
+        guard !texts.isEmpty else { return nil }
+        let sample = texts.prefix(80).joined(separator: "\n")
+        let native = Self.scriptLanguage(sample)
+        let hint = native == nil && nativeByID == nil ? Self.romanizedLanguage(sample) : nil
+        let detected = native ?? hint ?? NLLanguageRecognizer.dominantLanguage(for: sample)
+        guard let language = detected, language != .undetermined,
               Locale.Language(identifier: language.rawValue).languageCode != Locale.Language(identifier: target).languageCode
         else { return nil }
         self.source = language.rawValue
         self.target = target
         self.texts = texts
+        self.needsNativeScript = hint != nil
+        self.nativeByID = nativeByID
     }
 }
 
@@ -138,7 +210,7 @@ struct LyricTranslationSettings: View {
             }
             if lyrics.translationFailed {
                 HStack {
-                    Text("No matching translation or installed language pair.").font(.caption)
+                    Text("No matching translation or source lyrics available.").font(.caption)
                     Button("Retry") { lyrics.prepareTranslation() }.controlSize(.small)
                 }
             }

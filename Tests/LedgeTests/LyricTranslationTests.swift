@@ -2,6 +2,45 @@ import XCTest
 @testable import Ledge
 
 final class LyricTranslationTests: XCTestCase {
+    func testRomanizedJapaneseKeepsPhoneticsAlignedToNativeLines() throws {
+        let lines = [
+            TimedLyricLine(time: 1, text: "Watashi wa ima sora wo miru"),
+            TimedLyricLine(time: 5, text: "Kimi ga koko ni iru"),
+            TimedLyricLine(time: 9, text: "A line without a match")
+        ]
+        let hint = try XCTUnwrap(LyricTranslationJob(lines: lines, target: "en"))
+        XCTAssertTrue(hint.needsNativeScript)
+        let native = [lines[0].id: "私は今空を見る", lines[1].id: "君がここにいる"]
+        let job = try XCTUnwrap(LyricTranslationJob(lines: lines, target: "en", nativeByID: native))
+        XCTAssertEqual(job.source, "ja")
+        XCTAssertFalse(job.needsNativeScript)
+        XCTAssertEqual(job.texts, ["私は今空を見る", "君がここにいる"])
+        let mapped = job.translatedLines(lines, result: ["君がここにいる": "You are here"])
+        XCTAssertEqual(mapped, [lines[1].id: "You are here"])
+    }
+
+    func testJapaneseWithEnglishRefrainAndOrdinaryEnglish() throws {
+        let english = [TimedLyricLine(time: 0, text: "The morning light is shining through my window")]
+        XCTAssertNil(LyricTranslationJob(lines: english, target: "en"))
+        let mixed = english + [TimedLyricLine(time: 2, text: "あしたもここで")]
+        let job = try XCTUnwrap(LyricTranslationJob(lines: mixed, target: "en"))
+        XCTAssertEqual(job.source, "ja")
+        XCTAssertFalse(job.needsNativeScript)
+        XCTAssertNil(LyricTranslationJob(lines: mixed, target: "ja"))
+    }
+
+    func testCommonRomanizationsRequireMultipleClues() {
+        for (sample, code) in [
+            ("naneun neoreul saranghae jigeum", "ko"), ("wǒ ài nǐ zài xīn", "zh-Hans"),
+            ("mujhe tera dil hai", "hi"), ("ana ya habibi albi", "ar"),
+            ("ya tebya lyublyu moya", "ru")
+        ] {
+            XCTAssertEqual(LyricTranslationJob.romanizedLanguage(sample)?.rawValue, code)
+        }
+        XCTAssertNil(LyricTranslationJob.romanizedLanguage("You and I were walking down the street"))
+        XCTAssertNil(LyricTranslationJob.romanizedLanguage("Mi amor de toda la vida"))
+    }
+
     func testLanguageDetectionAndRepeatedLines() throws {
         let verse = "Cada mañana miro las estrellas del cielo"
         let chorus = "Tengo muchas ganas de volver a mi casa"

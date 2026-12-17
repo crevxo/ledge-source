@@ -112,6 +112,10 @@ struct MediaSettingsView: View {
                     } else {
                         Text(lyrics.cachedSongCount == 1 ? "1 saved song" : "\(lyrics.cachedSongCount) saved songs")
                     }
+                    if lyrics.cacheBytes > 0 && !lyrics.isClearingCache && !lyrics.cacheClearFailed {
+                        Text(ByteCountFormatter.string(fromByteCount: lyrics.cacheBytes, countStyle: .file))
+                            .foregroundStyle(.secondary)
+                    }
                     Spacer()
                     Button("Clear Lyrics Cache…") { confirmClearLyrics = true }
                         .disabled(!lyrics.canClearCache)

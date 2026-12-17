@@ -57,27 +57,51 @@ final class LyricsManager: ObservableObject {
         if !translations.isEmpty { translations = [:] }
         if bilingual { bilingual = false }
         guard #available(macOS 15, *), translationMode != .off else { return }
-        guard let track, let job = LyricTranslationJob(lines: lines, target: translationTarget) else { return }
-        let originals = lines
+        guard let track, !lines.isEmpty else { return }
+        let originals = lines, targetID = translationTarget
         translationLookup = Task { [weak self] in
+            guard !Task.isCancelled,
+                  var job = await Self.detectLanguage(in: originals, target: targetID),
+                  !Task.isCancelled else { return }
             let existing = try? await Self.findTranslation(for: track, lines: originals, target: job.target)
             guard !Task.isCancelled else { return }
             if let existing {
                 self?.applyTranslation(existing)
                 return
             }
-            let status = await LanguageAvailability().status(from: Locale.Language(identifier: job.source),
-                                                              to: Locale.Language(identifier: job.target))
+            if job.needsNativeScript {
+                let native = try? await Self.findNativeScript(title: track.title, artist: track.artist, duration: track.duration, lines: originals, source: job.source)
+                guard !Task.isCancelled else { return }
+                guard let native, let resolved = LyricTranslationJob(lines: originals, target: job.target, nativeByID: native) else {
+                    self?.translationFailed = true
+                    return
+                }
+                job = resolved
+            }
+            let source = Locale.Language(identifier: job.source)
+            let target = Locale.Language(identifier: job.target)
+            var status = await LanguageAvailability().status(from: source, to: target)
+            var installedSession: TranslationSession?
+            // The app and the system can prefer different translation models.
+            // Use the same strategy for checking availability and translating.
+            if #available(macOS 26.4, *) {
+                for strategy in [TranslationSession.Strategy.highFidelity, .lowLatency] {
+                    let availability = LanguageAvailability(preferredStrategy: strategy)
+                    guard await availability.status(from: source, to: target) == .installed else { continue }
+                    installedSession = TranslationSession(installedSource: source, target: target,
+                                                          preferredStrategy: strategy)
+                    status = .installed
+                    break
+                }
+            }
             guard !Task.isCancelled else { return }
             // Never ask for a language download from a transient notch panel.
             if status == .installed {
                 if #available(macOS 26, *) {
-                    // This session cannot present a download prompt and survives closing the notch.
-                    let session = TranslationSession(installedSource: Locale.Language(identifier: job.source),
-                                                     target: Locale.Language(identifier: job.target))
+                    let session = installedSession ?? TranslationSession(installedSource: source, target: target)
                     let result = try? await job.translate(using: session)
                     guard !Task.isCancelled else { return }
-                    self?.applyDeviceTranslation(result ?? [:])
+                    self?.applyTranslation(job.translatedLines(originals, result: result ?? [:]))
                 } else {
                     self?.translationJob = job
                 }
@@ -90,15 +114,9 @@ final class LyricsManager: ObservableObject {
     }
 
     func finishTranslation(_ id: UUID, result: [String: String]) {
-        guard translationJob?.id == id else { return }
+        guard let job = translationJob, job.id == id else { return }
         translationJob = nil
-        applyDeviceTranslation(result)
-    }
-
-    private func applyDeviceTranslation(_ result: [String: String]) {
-        var byLine: [String: String] = [:]
-        for line in lines { byLine[line.id] = result[line.text] }
-        applyTranslation(byLine)
+        applyTranslation(job.translatedLines(lines, result: result))
     }
 
     private func applyTranslation(_ result: [String: String]) {
@@ -240,7 +258,7 @@ final class LyricsManager: ObservableObject {
         return LyricsResult(syncedLyrics: best.syncedLyrics, plainLyrics: best.plainLyrics)
     }
 
-    private static func search(title: String, artist: String) async throws -> [SearchResult] {
+    nonisolated private static func search(title: String, artist: String) async throws -> [SearchResult] {
         var components = URLComponents(string: "https://lrclib.net/api/search")!
         components.queryItems = [
             URLQueryItem(name: "track_name", value: title),
@@ -254,6 +272,33 @@ final class LyricsManager: ObservableObject {
         guard let http = response as? HTTPURLResponse else { throw LyricsError.invalidResponse }
         guard (200..<300).contains(http.statusCode) else { throw LyricsError.server(http.statusCode) }
         return try JSONDecoder().decode([SearchResult].self, from: data)
+    }
+
+    // Keep tokenization and language recognition off the playback UI thread.
+    nonisolated private static func detectLanguage(in lines: [TimedLyricLine], target: String) async -> LyricTranslationJob? {
+        LyricTranslationJob(lines: lines, target: target)
+    }
+
+    nonisolated static func findNativeScript(title: String, artist: String, duration: Double,
+                                              lines: [TimedLyricLine], source: String) async throws -> [String: String]? {
+        guard !artist.isEmpty, !Task.isCancelled else { return nil }
+        let candidates = try await search(title: title, artist: artist)
+        let artistKey = normalized(artist), titleKey = normalized(title)
+        var best: [String: String] = [:]
+        var seen = Set<String>()
+        for candidate in candidates {
+            try Task.checkCancellation()
+            guard normalized(candidate.artistName ?? "") == artistKey,
+                  normalized(candidate.trackName) == titleKey,
+                  duration <= 0 || abs((candidate.duration ?? 0) - duration) <= 3,
+                  let text = candidate.syncedLyrics, seen.insert(text).inserted,
+                  text.unicodeScalars.contains(where: { $0.value >= 0x370 && CharacterSet.letters.contains($0) })
+            else { continue }
+            let aligned = LyricTranslationJob.align(lines, with: parse(text), target: source)
+            if aligned.count > best.count { best = aligned }
+            if best.count == lines.count { break }
+        }
+        return best.isEmpty ? nil : best
     }
 
     static func findTranslation(for playback: MediaPlaybackState, lines: [TimedLyricLine],
@@ -303,6 +348,7 @@ final class LyricsManager: ObservableObject {
     // Parse a song on first use, never the whole library at startup.
     private var parsed: [String: [TimedLyricLine]] = [:]
 
+    @Published private(set) var cacheBytes: Int64 = 0
     @Published private(set) var isClearingCache = false
     @Published private(set) var cacheClearFailed = false
     private(set) var unreadableCache = false
@@ -335,7 +381,10 @@ final class LyricsManager: ObservableObject {
                 continuation.resume(returning: failed)
             }
         }
-        if !cacheClearFailed { unreadableCache = false }
+        if !cacheClearFailed {
+            unreadableCache = false
+            cacheBytes = 0
+        }
     }
 
     private func remember(_ result: LyricsResult, for identity: String) {
@@ -357,6 +406,7 @@ final class LyricsManager: ObservableObject {
         guard FileManager.default.fileExists(atPath: cacheURL.path) else { return }
         do {
             let data = try Data(contentsOf: cacheURL)
+            cacheBytes = Int64(data.count)
             cache = try JSONDecoder().decode([String: CachedLyrics].self, from: data)
         } catch {
             unreadableCache = true
@@ -366,11 +416,12 @@ final class LyricsManager: ObservableObject {
     private func saveCache() {
         let snapshot = cache
         let url = cacheURL
-        cacheWriter.async {
+        cacheWriter.async { [weak self] in
             guard let data = try? JSONEncoder().encode(snapshot) else { return }
             try? FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? data.write(to: url, options: .atomic)
+            guard (try? data.write(to: url, options: .atomic)) != nil else { return }
+            DispatchQueue.main.async { [weak self] in self?.cacheBytes = Int64(data.count) }
         }
     }
 
