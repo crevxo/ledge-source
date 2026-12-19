@@ -54,6 +54,19 @@ final class PlaybackStateTests: XCTestCase {
         XCTAssertFalse(MediaPlaybackState.resolvedIsPlaying(flag: false, rate: -1.0))
     }
 
+    func testSpotifyCorrectionRejectsLateRepliesAndOtherPlayers() {
+        let stale = MediaPlaybackState(title: "Old", bundleIdentifier: "com.spotify.client", isPlaying: true)
+        var actual = stale
+        actual.title = "Playing"
+        XCTAssertTrue(MusicManager.shouldCorrectSpotify(stale, displayed: stale, actual: actual))
+        XCTAssertFalse(MusicManager.shouldCorrectSpotify(stale, displayed: actual, actual: actual))
+        var other = stale
+        other.bundleIdentifier = "com.apple.Music"
+        XCTAssertFalse(MusicManager.shouldCorrectSpotify(stale, displayed: other, actual: actual))
+        actual.isPlaying = false
+        XCTAssertFalse(MusicManager.shouldCorrectSpotify(stale, displayed: stale, actual: actual))
+    }
+
     func testConfirmedSpotifyTrackBypassesQueueProtection() {
         let candidate = MediaPlaybackState(
             title: "Next", artist: "Artist", album: "Album",

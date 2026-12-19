@@ -167,6 +167,11 @@ final class MediaScriptPlayerController {
 
     // MARK: Per-app state scripts
 
+    func spotifySnapshotIfGranted() async -> MediaPlaybackState? {
+        guard PlayerApp.spotify.isRunning, Self.automationGranted(to: .spotify) else { return nil }
+        return await fetchState(from: .spotify)
+    }
+
     private func fetchState(from app: PlayerApp) async -> MediaPlaybackState? {
         let source: String
         switch app {

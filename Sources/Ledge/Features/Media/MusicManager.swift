@@ -162,6 +162,7 @@ final class MusicManager: ObservableObject {
     private var queuedTrackTask: Task<Void, Never>?
     private var queuedTrackCandidate: MediaPlaybackState?
     private var spotifyPlaybackObserver: NSObjectProtocol?
+    private var spotifyCheckTask: Task<Void, Never>?
     private var confirmedSpotifyIdentity: String?
     private var confirmedSpotifyAt = Date.distantPast
     /// Player says it is playing, but the position is not advancing.
@@ -211,6 +212,7 @@ final class MusicManager: ObservableObject {
     }
 
     func stop() {
+        spotifyCheckTask?.cancel()
         fallbackProbeTask?.cancel()
         pendingPlaybackClearTask?.cancel()
         pendingPlaybackClearTask = nil
@@ -414,6 +416,11 @@ final class MusicManager: ObservableObject {
         }
 
         playback = state
+        if !fromFallback, !bypassQueueHold, let state,
+           state.bundleIdentifier == "com.spotify.client",
+           !state.matchesSourceAndTrack(previous), state.trackIdentity != confirmedSpotifyIdentity {
+            checkSpotifyTrack()
+        }
 
         updateStall(previous: previous, current: state)
         if !isStalled || state?.matchesSourceAndTrack(previous) != true {
@@ -440,9 +447,11 @@ final class MusicManager: ObservableObject {
         queuedTrackTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: Self.queueHoldDuration)
             guard let self, !Task.isCancelled else { return }
+            let actual = await self.scriptController.spotifySnapshotIfGranted()
+            guard !Task.isCancelled else { return }
             self.queuedTrackTask = nil
             self.queuedTrackCandidate = nil
-            self.ingest(candidate, fromFallback: false, bypassQueueHold: true)
+            self.ingest(actual ?? candidate, fromFallback: false, bypassQueueHold: true)
         }
     }
 
@@ -470,11 +479,38 @@ final class MusicManager: ObservableObject {
         let identity = "\(title)\u{1F}\(artist)\u{1F}\(album)"
         confirmedSpotifyIdentity = identity
         confirmedSpotifyAt = Date()
+        checkSpotifyTrack(expected: identity)
 
         guard let candidate = queuedTrackCandidate,
               candidate.trackIdentity == identity else { return }
         cancelQueuedTrack()
         ingest(candidate, fromFallback: false, bypassQueueHold: true)
+    }
+
+    // Give the adapter time to catch up. Only ask Spotify on disagreement,
+    // and discard replies if the user has switched tracks or players.
+    private func checkSpotifyTrack(expected: String? = nil) {
+        spotifyCheckTask?.cancel()
+        spotifyCheckTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled, let self, self.mediaEnabled, !self.usingScriptFallback,
+                  let current = self.playback, current.bundleIdentifier == "com.spotify.client",
+                  current.trackIdentity != expected, self.queuedTrackCandidate == nil,
+                  let actual = await self.scriptController.spotifySnapshotIfGranted(),
+                  !Task.isCancelled, !self.usingScriptFallback, self.queuedTrackCandidate == nil,
+                  Self.shouldCorrectSpotify(current, displayed: self.playback, actual: actual)
+            else { return }
+            self.ingest(actual, fromFallback: false, bypassQueueHold: true)
+        }
+    }
+
+    nonisolated static func shouldCorrectSpotify(_ original: MediaPlaybackState,
+                                               displayed: MediaPlaybackState?,
+                                               actual: MediaPlaybackState) -> Bool {
+        original.bundleIdentifier == "com.spotify.client" &&
+        original.matchesSourceAndTrack(displayed) &&
+        actual.bundleIdentifier == original.bundleIdentifier && actual.isPlaying &&
+        actual.hasContent && actual.trackIdentity != original.trackIdentity
     }
 
     nonisolated static func shouldHoldUnconfirmedSpotifyTrack(
