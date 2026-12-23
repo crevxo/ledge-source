@@ -307,6 +307,14 @@ final class LyricsManager: ObservableObject {
               let language = Locale(identifier: "en").localizedString(forLanguageCode: code) else { return nil }
         let title = playback.title + " " + language
         let candidates = try await search(title: title, artist: playback.artist)
+        return matchTranslation(in: candidates, for: playback, lines: lines, target: target, language: language)
+    }
+
+    /// Only versions labelled as a translation count: "Idol (English Version)"
+    /// is a different recording, with its own words and timing.
+    static func matchTranslation(in candidates: [SearchResult], for playback: MediaPlaybackState,
+                                 lines: [TimedLyricLine], target: String, language: String) -> [String: String]? {
+        let title = playback.title + " " + language
         let allowed = Set([" translation", " translated", " lyrics translation"].map { normalized(title + $0) })
         var best: [String: String] = [:]
         for candidate in candidates {
@@ -328,7 +336,7 @@ final class LyricsManager: ObservableObject {
             .joined(separator: " ")
     }
 
-    private struct SearchResult: Decodable {
+    struct SearchResult: Decodable {
         let artistName: String?
         let trackName: String
         let duration: Double?

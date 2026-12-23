@@ -72,6 +72,49 @@ final class LyricTranslationTests: XCTestCase {
     }
 
     @MainActor
+    func testLookupTakesOnlyLabeledTranslationsOfTheSameRecording() throws {
+        let lines = [0.0, 4, 8, 12].map { TimedLyricLine(time: $0, text: "行 \($0)") }
+        let synced = """
+        [00:00.10]I am waiting for the sun to rise
+        [00:04.10]The day begins with a quiet breeze
+        [00:08.10]Nobody knows where the river goes
+        [00:12.10]We are walking back home together
+        """
+        // LRCLIB's own "Idol (English Translation)" holds the Japanese lyrics.
+        let mislabeled = """
+        [00:00.10]朝の光が窓から差しています
+        [00:04.10]静かな風で一日が始まります
+        [00:08.10]川がどこへ行くのか誰も知りません
+        [00:12.10]一緒に家まで歩いて帰ります
+        """
+        func candidate(_ track: String, artist: String = "YOASOBI", duration: Double = 212,
+                       lyrics: String? = nil) -> LyricsManager.SearchResult {
+            .init(artistName: artist, trackName: track, duration: duration, syncedLyrics: lyrics ?? synced, plainLyrics: nil)
+        }
+        func match(_ candidates: [LyricsManager.SearchResult]) -> [String: String]? {
+            LyricsManager.matchTranslation(in: candidates,
+                                           for: MediaPlaybackState(title: "Idol", artist: "Yoasobi", duration: 213),
+                                           lines: lines, target: "en", language: "English")
+        }
+        XCTAssertNil(match([candidate("Idol (English Version)")]))
+        XCTAssertNil(match([candidate("Idol (English Translation)", artist: "Someone Else")]))
+        XCTAssertNil(match([candidate("Idol (English Translation)", duration: 226)]))
+        XCTAssertNil(match([]))
+        XCTAssertNil(match([candidate("Idol (English Translation)", lyrics: mislabeled)]))
+        let found = try XCTUnwrap(match([candidate("Idol (English Version)"), candidate("Idol (English Translation)")]))
+        XCTAssertEqual(found.count, 4)
+        XCTAssertEqual(found[lines[1].id], "The day begins with a quiet breeze")
+    }
+
+    func testLanguagePairIsSharedAcrossSongsButNotLanguages() throws {
+        func pair(_ text: String) throws -> String {
+            try XCTUnwrap(LyricTranslationJob(lines: [TimedLyricLine(time: 0, text: text)], target: "en")).languagePair
+        }
+        XCTAssertEqual(try pair("あしたもここで"), try pair("きみがいるから"))
+        XCTAssertNotEqual(try pair("あしたもここで"), try pair("오늘도 여기에서"))
+    }
+
+    @MainActor
     func testDefaultsPersistenceAndStaleResults() async {
         let suite = UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!

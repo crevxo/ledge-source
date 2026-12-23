@@ -12,6 +12,8 @@ struct LyricTranslationJob: Identifiable {
     let target: String
     let texts: [String]
     let needsNativeScript: Bool
+    /// Identifies the languages, not the song: tracks can share a download.
+    var languagePair: String { "\(source)>\(target)" }
     private let nativeByID: [String: String]?
 
     // Distinctive scripts can outweigh an English chorus. For shared
@@ -163,7 +165,9 @@ struct LyricTranslator: View {
 struct LyricTranslationSettings: View {
     @ObservedObject var lyrics: LyricsManager
     @State private var download: TranslationSession.Configuration?
-    @State private var downloadFailed = false
+    // The settings outlive the track, so remember which pair each attempt was for.
+    @State private var downloadingPair: String?
+    @State private var failedPair: String?
     @State private var languages: [String] = []
 
     var body: some View {
@@ -178,7 +182,7 @@ struct LyricTranslationSettings: View {
                 try await session.prepareTranslation()
                 if !Task.isCancelled { lyrics.prepareTranslation() }
             } catch {
-                downloadFailed = !Task.isCancelled
+                if !Task.isCancelled { failedPair = downloadingPair }
             }
             download = nil
         }
@@ -199,12 +203,13 @@ struct LyricTranslationSettings: View {
                 .font(.caption).foregroundStyle(.secondary)
             if let pair = lyrics.missingLanguages {
                 Button("Download \(Self.name(pair.source)) and \(Self.name(pair.target))…") {
-                    downloadFailed = false
+                    failedPair = nil
+                    downloadingPair = pair.languagePair
                     download = .init(source: Locale.Language(identifier: pair.source),
                                      target: Locale.Language(identifier: pair.target))
                 }
                 .disabled(download != nil)
-                if downloadFailed {
+                if failedPair == pair.languagePair {
                     Text("Download didn’t finish. Try again.").font(.caption)
                 }
             }
